@@ -70,6 +70,7 @@ dependencies {
     implementation(project(":modes:mode-ft"))
     implementation(project(":modes:mode-voicekeyer"))
     implementation(project(":modes:mode-js8"))
+    implementation(project(":modes:mode-hf-classic"))
     implementation(project(":features:feature-help-offline"))
     implementation(project(":features:feature-qsl"))
     implementation(project(":features:feature-satellites"))

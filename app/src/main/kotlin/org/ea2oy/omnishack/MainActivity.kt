@@ -83,6 +83,7 @@ import org.ea2oy.omnishack.features.qsl.QslManagerScreen
 import org.ea2oy.omnishack.features.satellites.SatelliteTrackerScreen
 import org.ea2oy.omnishack.modes.api.ModeCommand
 import org.ea2oy.omnishack.modes.ft.FtModeRenderer
+import org.ea2oy.omnishack.modes.hfclassic.HfClassicScreen
 import org.ea2oy.omnishack.modes.js8.Js8ChatScreen
 import org.ea2oy.omnishack.modes.voicekeyer.VoiceKeyerScreen
 import org.ea2oy.omnishack.service.RadioForegroundService
@@ -384,6 +385,11 @@ private fun OmniShackRootScreen(
                                 onClick = { activeOperateSubTab = 4 },
                                 label = { Text("Portable / Prop", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                             )
+                            FilterChip(
+                                selected = activeOperateSubTab == 5,
+                                onClick = { activeOperateSubTab = 5 },
+                                label = { Text("PSK/RTTY/CW", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            )
                             listOf(Band.B80M, Band.B40M, Band.B30M, Band.B20M, Band.B17M, Band.B15M, Band.B10M, Band.B6M, Band.B2M)
                                 .forEach { band ->
                                     val selected = rigTelemetry.currentBand == band
@@ -400,7 +406,14 @@ private fun OmniShackRootScreen(
                             )
                         }
 
-                        if (activeOperateSubTab == 4) {
+                        if (activeOperateSubTab == 5) {
+                            HfClassicScreen(
+                                myCallsign = ftState.myCallsign,
+                                myGrid = ftState.myGrid,
+                                onSendNativeCwText = { txt -> controller.sendNativeCwText(txt) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else if (activeOperateSubTab == 4) {
                             PortableAndPropagationScreen(
                                 myGrid = ftState.myGrid,
                                 onOpenNavigationUri = onOpenGeoUri,

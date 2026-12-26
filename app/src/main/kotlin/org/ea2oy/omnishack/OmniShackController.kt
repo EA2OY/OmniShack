@@ -258,6 +258,10 @@ class OmniShackController(private val appContext: Context) {
         }
     }
 
+    fun sendNativeCwText(text: String) {
+        scope.launch { rigController.sendNativeCwText(text) }
+    }
+
     fun tuneFrequencyDirectHz(freqHz: Long) {
         scope.launch { rigController.setFrequencyHz(freqHz) }
     }
