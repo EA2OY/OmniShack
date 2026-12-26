@@ -71,6 +71,7 @@ dependencies {
     implementation(project(":modes:mode-voicekeyer"))
     implementation(project(":features:feature-help-offline"))
     implementation(project(":features:feature-qsl"))
+    implementation(project(":features:feature-satellites"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

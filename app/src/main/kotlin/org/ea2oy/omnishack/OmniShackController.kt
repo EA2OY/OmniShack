@@ -255,6 +255,10 @@ class OmniShackController(private val appContext: Context) {
         }
     }
 
+    fun tuneFrequencyDirectHz(freqHz: Long) {
+        scope.launch { rigController.setFrequencyHz(freqHz) }
+    }
+
     fun selectBand(band: Band) {
         val dial = when (ftDriver.modeId) {
             ModeId.FT4 -> band.ft4DialHz

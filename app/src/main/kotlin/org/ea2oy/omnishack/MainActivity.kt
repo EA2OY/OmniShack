@@ -78,6 +78,7 @@ import org.ea2oy.omnishack.features.help.OfflineHelpAndDoctorScreen
 import org.ea2oy.omnishack.features.help.OnboardingDoor
 import org.ea2oy.omnishack.features.help.OnboardingWizardScreen
 import org.ea2oy.omnishack.features.qsl.QslManagerScreen
+import org.ea2oy.omnishack.features.satellites.SatelliteTrackerScreen
 import org.ea2oy.omnishack.modes.api.ModeCommand
 import org.ea2oy.omnishack.modes.ft.FtModeRenderer
 import org.ea2oy.omnishack.modes.voicekeyer.VoiceKeyerScreen
@@ -358,6 +359,11 @@ private fun OmniShackRootScreen(
                                 onClick = { activeOperateSubTab = 1 },
                                 label = { Text("Voice Keyer DVK", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                             )
+                            FilterChip(
+                                selected = activeOperateSubTab == 2,
+                                onClick = { activeOperateSubTab = 2 },
+                                label = { Text("Satélites / QO-100", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            )
                             listOf(Band.B80M, Band.B40M, Band.B30M, Band.B20M, Band.B17M, Band.B15M, Band.B10M, Band.B6M, Band.B2M)
                                 .forEach { band ->
                                     val selected = rigTelemetry.currentBand == band
@@ -374,7 +380,13 @@ private fun OmniShackRootScreen(
                             )
                         }
 
-                        if (activeOperateSubTab == 1) {
+                        if (activeOperateSubTab == 2) {
+                            SatelliteTrackerScreen(
+                                myGrid = ftState.myGrid,
+                                onTuneRadioFrequencyHz = { hz -> controller.tuneFrequencyDirectHz(hz) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else if (activeOperateSubTab == 1) {
                             VoiceKeyerScreen(
                                 state = dvkState,
                                 widthSizeClass = widthSizeClass,
