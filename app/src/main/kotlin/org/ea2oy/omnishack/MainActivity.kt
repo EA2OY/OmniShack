@@ -86,9 +86,11 @@ import org.ea2oy.omnishack.features.portable.PortableAndPropagationScreen
 import org.ea2oy.omnishack.features.qsl.QslManagerScreen
 import org.ea2oy.omnishack.features.satellites.SatelliteTrackerScreen
 import org.ea2oy.omnishack.modes.api.ModeCommand
+import org.ea2oy.omnishack.modes.freedv.FreeDvAndNanoVnaScreen
 import org.ea2oy.omnishack.modes.ft.FtModeRenderer
 import org.ea2oy.omnishack.modes.hfclassic.HfClassicScreen
 import org.ea2oy.omnishack.modes.js8.Js8ChatScreen
+import org.ea2oy.omnishack.modes.packetwinlink.PacketWinlinkScreen
 import org.ea2oy.omnishack.modes.sstv.SstvScreen
 import org.ea2oy.omnishack.modes.voicekeyer.VoiceKeyerScreen
 import org.ea2oy.omnishack.service.RadioForegroundService
@@ -437,6 +439,16 @@ private fun OmniShackRootScreen(
                                 onClick = { activeOperateSubTab = 6 },
                                 label = { Text("SSTV / ISS", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                             )
+                            FilterChip(
+                                selected = activeOperateSubTab == 7,
+                                onClick = { activeOperateSubTab = 7 },
+                                label = { Text("APRS/Winlink", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            )
+                            FilterChip(
+                                selected = activeOperateSubTab == 8,
+                                onClick = { activeOperateSubTab = 8 },
+                                label = { Text("FreeDV/VNA", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            )
                             listOf(Band.B80M, Band.B40M, Band.B30M, Band.B20M, Band.B17M, Band.B15M, Band.B10M, Band.B6M, Band.B2M)
                                 .forEach { band ->
                                     val selected = rigTelemetry.currentBand == band
@@ -453,7 +465,19 @@ private fun OmniShackRootScreen(
                             )
                         }
 
-                        if (activeOperateSubTab == 6) {
+                        if (activeOperateSubTab == 8) {
+                            FreeDvAndNanoVnaScreen(
+                                myCallsign = ftState.myCallsign,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else if (activeOperateSubTab == 7) {
+                            PacketWinlinkScreen(
+                                myCallsign = ftState.myCallsign,
+                                myGrid = ftState.myGrid,
+                                onTuneFreqHz = { hz -> controller.tuneFrequencyDirectHz(hz) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else if (activeOperateSubTab == 6) {
                             SstvScreen(
                                 myCallsign = ftState.myCallsign,
                                 myGrid = ftState.myGrid,

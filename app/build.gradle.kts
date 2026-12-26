@@ -72,6 +72,8 @@ dependencies {
     implementation(project(":modes:mode-js8"))
     implementation(project(":modes:mode-hf-classic"))
     implementation(project(":modes:mode-sstv"))
+    implementation(project(":modes:mode-packet-winlink"))
+    implementation(project(":modes:mode-freedv"))
     implementation(project(":features:feature-help-offline"))
     implementation(project(":features:feature-qsl"))
     implementation(project(":features:feature-satellites"))
