@@ -43,6 +43,7 @@ android {
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
         }
     }
 
@@ -63,11 +64,13 @@ dependencies {
     implementation(project(":core:core-dsp"))
     implementation(project(":core:core-logbook"))
     implementation(project(":core:core-awards"))
+    implementation(project(":core:core-sync"))
     implementation(project(":core:core-ui"))
     implementation(project(":modes:mode-api"))
     implementation(project(":modes:mode-ft"))
     implementation(project(":modes:mode-voicekeyer"))
     implementation(project(":features:feature-help-offline"))
+    implementation(project(":features:feature-qsl"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

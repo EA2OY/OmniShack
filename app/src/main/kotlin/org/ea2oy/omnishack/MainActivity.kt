@@ -77,6 +77,7 @@ import org.ea2oy.omnishack.core.ui.StationMetersBar
 import org.ea2oy.omnishack.features.help.OfflineHelpAndDoctorScreen
 import org.ea2oy.omnishack.features.help.OnboardingDoor
 import org.ea2oy.omnishack.features.help.OnboardingWizardScreen
+import org.ea2oy.omnishack.features.qsl.QslManagerScreen
 import org.ea2oy.omnishack.modes.api.ModeCommand
 import org.ea2oy.omnishack.modes.ft.FtModeRenderer
 import org.ea2oy.omnishack.modes.voicekeyer.VoiceKeyerScreen
@@ -459,10 +460,30 @@ private fun LogbookTabScreen(controller: OmniShackController) {
     val qsos by controller.logbookRepo.observeRecentQsos().collectAsState(initial = emptyList())
     val adifPreview by controller.lastExportedAdifPreview.collectAsState()
     val stacked by controller.stackedCallsigns.collectAsState()
+    val ftState by controller.ftDriver.state.collectAsState()
+    var logSubTab by remember { mutableIntStateOf(0) } // 0=Libro de Guardia, 1=QSL Manager & Diseñador
     var fastLine by remember { mutableStateOf("") }
     var fastMode by remember { mutableStateOf("SSB") }
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = logSubTab == 0, onClick = { logSubTab = 0 }, label = { Text("Logbook (${qsos.size})", fontSize = 11.sp) })
+            FilterChip(selected = logSubTab == 1, onClick = { logSubTab = 1 }, label = { Text("QSL Manager / PDF / Bureau", fontSize = 11.sp) })
+        }
+
+        if (logSubTab == 1) {
+            QslManagerScreen(
+                myCallsign = ftState.myCallsign,
+                myGrid = ftState.myGrid,
+                qsos = qsos,
+                ctyDb = controller.ctyDb,
+                onExportSingleCardPdf = { spec, list -> controller.exportSingleQslPdf(spec, list) },
+                onExportA4ImpositionPdf = { spec, list -> controller.exportA4QslImpositionPdf(spec, list) },
+                modifier = Modifier.weight(1f)
+            )
+            return
+        }
+
         Text("Entrada Rápida WinURECon / FLE (con Callsign Stacking)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(

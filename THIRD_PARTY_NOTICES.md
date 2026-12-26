@@ -19,7 +19,8 @@ All third-party libraries incorporated or linked in this project are audited for
 | **KissFFT** (Mark Borgerding, via `ft8_lib`) | `https://github.com/mborgerding/kissfft` | `BSD-3-Clause` | Compact FFT used internally by `ft8_lib` |
 | **ham2k/lib-callsigns** (rules ported to Kotlin) | `https://github.com/ham2k/ham-js-libs` | `MIT` | Compound amateur callsign parsing & prefix rules |
 | **Big CTY (`cty.dat`)** (Jim Reisert, AD1C) | `https://www.country-files.com/` | Open Amateur Dataset (with attribution) | Offline DXCC / CQ / ITU prefix lookup database |
-| **BouncyCastle (`bcpkix-jdk18on`)** *(planned v0.2)* | `https://github.com/bcgit/bc-java` | `MIT` | Legacy TQSL `.p12` PKCS#12 decoding for LoTW KeyStore migration |
-| **ZXing Core / QRCodeGen** *(planned v0.2)* | `https://github.com/zxing/zxing` | `Apache-2.0` | Vector QR code generation for QSL cards & labels |
+| **OkHttp** (Square) | `https://github.com/square/okhttp` | `Apache-2.0` | HTTP client for QRZ, eQSL, Club Log, Wavelog, HRDLog & LoTW sync |
+| **BouncyCastle (`bcpkix-jdk18on`)** | `https://github.com/bcgit/bc-java` | `MIT` | Legacy TQSL `.p12` PKCS#12 decoding & LoTW `.tq8` signing |
+| **ZXing Core** | `https://github.com/zxing/zxing` | `Apache-2.0` | Vector QR code generation for QSL cards & labels |
 
 *(Updated automatically whenever a new dependency or vendored library is added.)*

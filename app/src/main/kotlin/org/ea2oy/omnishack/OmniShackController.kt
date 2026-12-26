@@ -37,7 +37,10 @@ import org.ea2oy.omnishack.core.model.OmniThemeMode
 import org.ea2oy.omnishack.core.model.QsoRecord
 import org.ea2oy.omnishack.core.model.RigModulation
 import org.ea2oy.omnishack.core.model.RigProfile
+import org.ea2oy.omnishack.core.sync.SyncFanOutEngine
 import org.ea2oy.omnishack.core.ui.WaterfallBitmapStore
+import org.ea2oy.omnishack.features.qsl.QslCardRenderer
+import org.ea2oy.omnishack.features.qsl.QslCardSpec
 import org.ea2oy.omnishack.modes.api.ModeCommand
 import org.ea2oy.omnishack.modes.api.QsoDraftBus
 import org.ea2oy.omnishack.modes.api.QsoDraftEvent
@@ -68,6 +71,7 @@ class OmniShackController(private val appContext: Context) {
 
     val ctyDb: CtyDatDatabase? = runCatching { CtyDatDatabase.loadBundled() }.getOrNull()
     val logbookRepo = LogbookRepository.open(appContext)
+    val syncEngine = SyncFanOutEngine.createDefault()
     private val prefs = appContext.getSharedPreferences("omnishack_prefs", Context.MODE_PRIVATE)
 
     val ftDriver = FtModemDriver(
@@ -333,6 +337,19 @@ class OmniShackController(private val appContext: Context) {
         val nextCall = combinedStack.firstOrNull().orEmpty()
         _stackedCallsigns.value = combinedStack.drop(1)
         return nextCall
+    }
+
+    fun exportSingleQslPdf(spec: QslCardSpec, qsos: List<QsoRecord>): String {
+        val out = File(appContext.filesDir, "qsl_exports/qsl_${System.currentTimeMillis()}.pdf")
+        QslCardRenderer.renderSingleCardPdf(spec, qsos, out)
+        return "PDF vectorial 140×90 mm generado: ${out.name}"
+    }
+
+    fun exportA4QslImpositionPdf(spec: QslCardSpec, qsos: List<QsoRecord>): String {
+        val out = File(appContext.filesDir, "qsl_exports/qsl_a4_2x2_${System.currentTimeMillis()}.pdf")
+        val batches = qsos.groupBy { it.call.uppercase() }.values.toList().ifEmpty { listOf(emptyList()) }
+        QslCardRenderer.renderA4Imposition2x2Pdf(spec, batches, out)
+        return "PDF A4 2×2 con marcas de corte generado: ${out.name}"
     }
 
     fun exportLogFormatPreview(format: String) {
