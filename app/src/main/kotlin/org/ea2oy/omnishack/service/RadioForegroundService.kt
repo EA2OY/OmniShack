@@ -1,14 +1,19 @@
 package org.ea2oy.omnishack.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import org.ea2oy.omnishack.MainActivity
 
@@ -59,7 +64,26 @@ class RadioForegroundService : LifecycleService() {
                 stopSelf()
             }
             else -> {
-                startForeground(NOTIFICATION_ID, buildNotification("OmniShack activo · Audio/CAT protegidos contra Doze"))
+                val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    if (hasMic) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    } else {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    }
+                } else {
+                    0
+                }
+                val status = if (hasMic) {
+                    "OmniShack activo · Audio/CAT protegidos contra Doze"
+                } else {
+                    "OmniShack activo · En espera de permiso de audio"
+                }
+                try {
+                    ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(status), fgsType)
+                } catch (_: SecurityException) {
+                    stopSelf()
+                }
             }
         }
         return START_STICKY

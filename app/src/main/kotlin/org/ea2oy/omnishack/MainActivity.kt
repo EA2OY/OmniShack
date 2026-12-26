@@ -120,6 +120,8 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            // Upgrade ForegroundService to include MICROPHONE type now that RECORD_AUDIO is granted
+            RadioForegroundService.start(this)
             controller.startAudioRx()
         }
     }
