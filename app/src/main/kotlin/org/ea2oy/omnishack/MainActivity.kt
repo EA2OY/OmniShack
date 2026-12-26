@@ -101,6 +101,7 @@ import org.ea2oy.omnishack.core.model.AudioTopology
 import org.ea2oy.omnishack.core.model.BuiltInRigProfiles
 import org.ea2oy.omnishack.core.model.ExperienceLevel
 import org.ea2oy.omnishack.core.model.OmniThemeMode
+import org.ea2oy.omnishack.core.model.SMeterStyle
 import org.ea2oy.omnishack.core.ui.BandMatrixBottomSheet
 import org.ea2oy.omnishack.core.ui.LocalOmniRadioColors
 import org.ea2oy.omnishack.core.ui.OmniHaptics
@@ -363,6 +364,7 @@ private fun OmniShackRootScreen(
     val js8State by controller.js8Controller.state.collectAsState()
     val wfMarkers by controller.ftDriver.waterfallMarkers.collectAsState()
     val pocketLocked by controller.pocketLockEnabled.collectAsState()
+    val sMeterStyle by controller.sMeterStyle.collectAsState()
     val undoableQso by controller.lastUndoableQso.collectAsState()
 
     val radioColors = LocalOmniRadioColors.current
@@ -450,6 +452,7 @@ private fun OmniShackRootScreen(
                         maxAllowedClockMs = ftState.activeMode.maxClockErrorMs,
                         batteryOptimizationOk = controller.isBatteryOptimizationIgnored(),
                         isExpandedTablet = useTabletRail,
+                        sMeterStyle = sMeterStyle,
                         onOpenBandMatrix = { showBandMatrix = true },
                         onOpenModeDeck = {
                             activeNavTab = 0
@@ -1098,6 +1101,7 @@ private fun RadioAudioSettingsScreen(
 ) {
     val selectedProfile by controller.selectedRigProfile.collectAsState()
     val themeMode by controller.themeMode.collectAsState()
+    val sMeterStyle by controller.sMeterStyle.collectAsState()
     val experienceLevel by controller.experienceLevel.collectAsState()
     val audioConfig by controller.audioConfig.collectAsState()
     val inputDevices by controller.audioEngine.inputDevices.collectAsState()
@@ -1163,13 +1167,23 @@ private fun RadioAudioSettingsScreen(
         }
 
         item {
-            Text("Tema Visual (5 Temas Instrumentales OmniShack)", fontWeight = FontWeight.Bold)
+            Text("Piel de Consola (Icom / Yaesu / Kenwood + Campo)", fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OmniThemeMode.entries.forEach { m ->
                     FilterChip(
                         selected = themeMode == m,
                         onClick = { controller.setThemeMode(m) },
                         label = { Text(m.displayName, fontSize = 11.sp) }
+                    )
+                }
+            }
+            Text("Estilo de S-Meter (se adapta al tema o se elige aparte):", fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SMeterStyle.entries.forEach { st ->
+                    FilterChip(
+                        selected = sMeterStyle == st,
+                        onClick = { controller.setSMeterStyle(st) },
+                        label = { Text(st.displayName, fontSize = 10.sp) }
                     )
                 }
             }

@@ -42,6 +42,7 @@ import org.ea2oy.omnishack.core.model.OmniThemeMode
 import org.ea2oy.omnishack.core.model.QsoRecord
 import org.ea2oy.omnishack.core.model.RigModulation
 import org.ea2oy.omnishack.core.model.RigProfile
+import org.ea2oy.omnishack.core.model.SMeterStyle
 import org.ea2oy.omnishack.core.sync.SyncCredentialsStore
 import org.ea2oy.omnishack.core.sync.SyncFanOutEngine
 import org.ea2oy.omnishack.core.sync.SyncServiceConfig
@@ -143,8 +144,17 @@ class OmniShackController(private val appContext: Context) {
     private val _stackedCallsigns = MutableStateFlow<List<String>>(emptyList())
     val stackedCallsigns: StateFlow<List<String>> = _stackedCallsigns.asStateFlow()
 
-    private val _themeMode = MutableStateFlow(OmniThemeMode.ICOM_CONSOLE)
+    private val _themeMode = MutableStateFlow(
+        runCatching { OmniThemeMode.valueOf(prefs.getString("theme_mode", OmniThemeMode.ICOM_CONSOLE.name)!!) }
+            .getOrDefault(OmniThemeMode.ICOM_CONSOLE)
+    )
     val themeMode: StateFlow<OmniThemeMode> = _themeMode.asStateFlow()
+
+    private val _sMeterStyle = MutableStateFlow(
+        runCatching { SMeterStyle.valueOf(prefs.getString("smeter_style", _themeMode.value.defaultMeterStyle.name)!!) }
+            .getOrDefault(_themeMode.value.defaultMeterStyle)
+    )
+    val sMeterStyle: StateFlow<SMeterStyle> = _sMeterStyle.asStateFlow()
 
     private val _experienceLevel = MutableStateFlow(ExperienceLevel.BASIC)
     val experienceLevel: StateFlow<ExperienceLevel> = _experienceLevel.asStateFlow()
@@ -219,6 +229,16 @@ class OmniShackController(private val appContext: Context) {
 
     fun setThemeMode(mode: OmniThemeMode) {
         _themeMode.value = mode
+        _sMeterStyle.value = mode.defaultMeterStyle
+        prefs.edit {
+            putString("theme_mode", mode.name)
+            putString("smeter_style", mode.defaultMeterStyle.name)
+        }
+    }
+
+    fun setSMeterStyle(style: SMeterStyle) {
+        _sMeterStyle.value = style
+        prefs.edit { putString("smeter_style", style.name) }
     }
 
     fun setExperienceLevel(level: ExperienceLevel) {

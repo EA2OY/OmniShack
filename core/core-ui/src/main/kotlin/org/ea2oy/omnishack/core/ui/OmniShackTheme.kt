@@ -80,6 +80,54 @@ private val AmoledRadioColors = IcomRadioColors.copy(
     cqAccent = Color(0xFF34D399)
 )
 
+/** Signature Yaesu FTX-1 / FT-710 / FTDX10 / FTDX101 Obsidian + Amber-Orange + Sapphire Console */
+private val YaesuFtdxRadioColors = OmniRadioSemanticColors(
+    bgCanvas = Color(0xFF050508),
+    surfacePanel = Color(0xFF0E1016),
+    surfaceElevated = Color(0xFF181C26),
+    borderHairline = Color(0xFF2D3548),
+    vfoPrimaryText = Color(0xFFFFFFFF),
+    vfoAccentCyan = Color(0xFFFF9E1B), // Iconic Yaesu amber-orange VFO/mode accent
+    txActiveRed = Color(0xFFFF2E3B),
+    txArmedAmber = Color(0xFFFFB703),
+    rxGreen = Color(0xFF00E676),
+    cqBg = Color(0xFF0D2B1F),
+    cqAccent = Color(0xFF00E676),
+    directedBg = Color(0xFF3D0C14),
+    directedAccent = Color(0xFFFF6B7A),
+    newDxccBg = Color(0xFF2B1945),
+    newDxccAccent = Color(0xFFC084FC),
+    portableBg = Color(0xFF102447),
+    portableAccent = Color(0xFF60A5FA),
+    workedBeforeText = Color(0xFF6B7280),
+    spectrumFillTop = Color(0xFF3B82F6), // Sapphire blue 3D-DSS fill
+    spectrumPeakLine = Color(0xFFFF9E1B)  // Warm orange-gold peak trace
+)
+
+/** Signature Kenwood TS-890S / TS-990S Charcoal-Graphite + Warm Gold + Emerald Lab Console */
+private val KenwoodTs990RadioColors = OmniRadioSemanticColors(
+    bgCanvas = Color(0xFF0A0D10),
+    surfacePanel = Color(0xFF13181F),
+    surfaceElevated = Color(0xFF1C232D),
+    borderHairline = Color(0xFF334150),
+    vfoPrimaryText = Color(0xFFFDF6E3), // Phosphor warm white VFO
+    vfoAccentCyan = Color(0xFFF5C438),  // Iconic Kenwood warm amber-gold
+    txActiveRed = Color(0xFFEF4444),
+    txArmedAmber = Color(0xFFF59E0B),
+    rxGreen = Color(0xFF10B981),        // Emerald studio green
+    cqBg = Color(0xFF0A2E23),
+    cqAccent = Color(0xFF10B981),
+    directedBg = Color(0xFF3A1215),
+    directedAccent = Color(0xFFFCA5A5),
+    newDxccBg = Color(0xFF33270B),
+    newDxccAccent = Color(0xFFF5C438),
+    portableBg = Color(0xFF122830),
+    portableAccent = Color(0xFF2DD4BF),
+    workedBeforeText = Color(0xFF64748B),
+    spectrumFillTop = Color(0xFF10B981), // Emerald phosphor spectrum
+    spectrumPeakLine = Color(0xFFF5C438) // Gold peak hold
+)
+
 private val LightRadioColors = OmniRadioSemanticColors(
     bgCanvas = Color(0xFFF1F5F9),
     surfacePanel = Color(0xFFFFFFFF),
@@ -301,8 +349,52 @@ private val OmniTypography = Typography(
     labelMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 11.sp, fontFeatureSettings = "tnum")
 )
 
+private val YaesuFtdxColors = darkColorScheme(
+    primary = Color(0xFFFF9E1B),
+    onPrimary = Color(0xFF1A0D00),
+    primaryContainer = Color(0xFF472700),
+    onPrimaryContainer = Color(0xFFFFE4BE),
+    secondary = Color(0xFF3B82F6),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFF142B52),
+    onSecondaryContainer = Color(0xFFD6E6FF),
+    tertiary = Color(0xFF00E676),
+    onTertiary = Color(0xFF00210D),
+    background = Color(0xFF050508),
+    onBackground = Color(0xFFFFFFFF),
+    surface = Color(0xFF0E1016),
+    onSurface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFF181C26),
+    onSurfaceVariant = Color(0xFFB3BDD0),
+    error = Color(0xFFFF2E3B),
+    onError = Color(0xFFFFFFFF)
+)
+
+private val KenwoodTs990Colors = darkColorScheme(
+    primary = Color(0xFFF5C438),
+    onPrimary = Color(0xFF1C1400),
+    primaryContainer = Color(0xFF3F3108),
+    onPrimaryContainer = Color(0xFFFFF0C2),
+    secondary = Color(0xFF10B981),
+    onSecondary = Color(0xFF002116),
+    secondaryContainer = Color(0xFF0A3326),
+    onSecondaryContainer = Color(0xFFA7F3D0),
+    tertiary = Color(0xFF2DD4BF),
+    onTertiary = Color(0xFF00201D),
+    background = Color(0xFF0A0D10),
+    onBackground = Color(0xFFFDF6E3),
+    surface = Color(0xFF13181F),
+    onSurface = Color(0xFFFDF6E3),
+    surfaceVariant = Color(0xFF1C232D),
+    onSurfaceVariant = Color(0xFF9FB0C2),
+    error = Color(0xFFEF4444),
+    onError = Color(0xFFFFFFFF)
+)
+
 fun colorSchemeFor(mode: OmniThemeMode): ColorScheme = when (mode) {
     OmniThemeMode.ICOM_CONSOLE -> IcomConsoleColors
+    OmniThemeMode.YAESU_FTDX_CONSOLE -> YaesuFtdxColors
+    OmniThemeMode.KENWOOD_TS990_CONSOLE -> KenwoodTs990Colors
     OmniThemeMode.AMOLED_DARK -> AmoledDarkColors
     OmniThemeMode.LIGHT -> LightColors
     OmniThemeMode.PURE_SUN_CONTRAST -> PureSunContrastColors
@@ -311,6 +403,8 @@ fun colorSchemeFor(mode: OmniThemeMode): ColorScheme = when (mode) {
 
 fun radioColorsFor(mode: OmniThemeMode): OmniRadioSemanticColors = when (mode) {
     OmniThemeMode.ICOM_CONSOLE -> IcomRadioColors
+    OmniThemeMode.YAESU_FTDX_CONSOLE -> YaesuFtdxRadioColors
+    OmniThemeMode.KENWOOD_TS990_CONSOLE -> KenwoodTs990RadioColors
     OmniThemeMode.AMOLED_DARK -> AmoledRadioColors
     OmniThemeMode.LIGHT -> LightRadioColors
     OmniThemeMode.PURE_SUN_CONTRAST -> PureSunRadioColors

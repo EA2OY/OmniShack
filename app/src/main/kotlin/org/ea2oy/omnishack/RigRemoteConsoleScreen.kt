@@ -58,6 +58,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.ea2oy.omnishack.core.cat.RfScopeFrame
 import org.ea2oy.omnishack.core.cat.RigControlCommand
+import org.ea2oy.omnishack.core.model.OmniThemeMode
 import org.ea2oy.omnishack.core.model.RigAgcMode
 import org.ea2oy.omnishack.core.model.RigModulation
 import org.ea2oy.omnishack.core.ui.LocalOmniRadioColors
@@ -106,7 +107,7 @@ fun RigRemoteConsoleScreen(
         for (x in 0 until rfWfWidth) {
             val srcIdx = ((x.toLong() * bins.size) / rfWfWidth).toInt().coerceIn(0, bins.lastIndex)
             val v = bins[srcIdx].coerceIn(0f, 1f)
-            rfWfRow[x] = mapScopeColor(v)
+            rfWfRow[x] = mapScopeColor(v, themeMode)
         }
         System.arraycopy(rfWfRow, 0, rfWfPixels, 0, rfWfWidth)
         rfWfBitmap.setPixels(rfWfPixels, 0, rfWfWidth, 0, 0, rfWfWidth, rfWfHeight)
@@ -157,6 +158,29 @@ fun RigRemoteConsoleScreen(
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // 0) 1-Tap Console Skin Quick Switcher (Icom IC-7300/7610 | Yaesu FTX-1/FTDX10 | Kenwood TS-890/990)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("PIEL:", style = OmniInstrumentTextStyles.microLabel, color = radioColors.vfoAccentCyan)
+            listOf(
+                OmniThemeMode.ICOM_CONSOLE to "Icom IC-7300/7610",
+                OmniThemeMode.YAESU_FTDX_CONSOLE to "Yaesu FTX-1/FTDX10",
+                OmniThemeMode.KENWOOD_TS990_CONSOLE to "Kenwood TS-890/990"
+            ).forEach { (skin, lbl) ->
+                FilterChip(
+                    selected = themeMode == skin,
+                    onClick = {
+                        OmniHaptics.tick(view)
+                        controller.setThemeMode(skin)
+                    },
+                    label = { Text(lbl, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                )
+            }
+        }
+
         // 1) SUPER-RESOLUTION WIDEBAND RF SPECTRUM + WATERFALL (Catmull-Rom 1024 cols, Touch-to-Tune!)
         Surface(
             color = radioColors.surfacePanel,
@@ -484,7 +508,55 @@ fun RigRemoteConsoleScreen(
     }
 }
 
-private fun mapScopeColor(v: Float): Int {
+private fun mapScopeColor(v: Float, themeMode: OmniThemeMode): Int {
+    if (themeMode == OmniThemeMode.RED_NIGHT) {
+        val r = (v * 255f).roundToInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16)
+    }
+    if (themeMode == OmniThemeMode.PURE_SUN_CONTRAST) {
+        val g = ((1f - v) * 255f).roundToInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (g shl 16) or (g shl 8) or g
+    }
+    if (themeMode == OmniThemeMode.YAESU_FTDX_CONSOLE) {
+        return when {
+            v < 0.25f -> {
+                val t = v / 0.25f
+                argb(255, (8 * t).roundToInt(), (10 + 25 * t).roundToInt(), (24 + 130 * t).roundToInt())
+            }
+            v < 0.55f -> {
+                val t = (v - 0.25f) / 0.30f
+                argb(255, (8 + 150 * t).roundToInt(), (35 + 45 * t).roundToInt(), (154 + 65 * t).roundToInt())
+            }
+            v < 0.82f -> {
+                val t = (v - 0.55f) / 0.27f
+                argb(255, (158 + 97 * t).roundToInt(), (80 + 100 * t).roundToInt(), (219 * (1f - t)).roundToInt())
+            }
+            else -> {
+                val t = (v - 0.82f) / 0.18f
+                argb(255, 255, (180 + 75 * t).roundToInt(), (240 * t).roundToInt())
+            }
+        }
+    }
+    if (themeMode == OmniThemeMode.KENWOOD_TS990_CONSOLE) {
+        return when {
+            v < 0.30f -> {
+                val t = v / 0.30f
+                argb(255, (10 * t).roundToInt(), (18 + 80 * t).roundToInt(), (18 + 52 * t).roundToInt())
+            }
+            v < 0.60f -> {
+                val t = (v - 0.30f) / 0.30f
+                argb(255, (10 + 60 * t).roundToInt(), (98 + 110 * t).roundToInt(), (70 + 35 * t).roundToInt())
+            }
+            v < 0.85f -> {
+                val t = (v - 0.60f) / 0.25f
+                argb(255, (70 + 180 * t).roundToInt(), (208 + 12 * t).roundToInt(), (105 * (1f - t)).roundToInt())
+            }
+            else -> {
+                val t = (v - 0.85f) / 0.15f
+                argb(255, 255, (220 + 35 * t).roundToInt(), (220 * t).roundToInt())
+            }
+        }
+    }
     return when {
         v < 0.25f -> {
             val t = v / 0.25f

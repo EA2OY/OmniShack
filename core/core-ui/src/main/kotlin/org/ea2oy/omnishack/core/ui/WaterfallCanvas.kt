@@ -91,6 +91,48 @@ class WaterfallBitmapStore(
             val g = ((1f - v) * 255f).roundToInt().coerceIn(0, 255)
             return (0xFF shl 24) or (g shl 16) or (g shl 8) or g
         }
+        if (themeMode == OmniThemeMode.YAESU_FTDX_CONSOLE) {
+            // Iconic Yaesu FTX-1 / FTDX10 3D-DSS multicolor palette: Obsidian -> Sapphire -> Violet -> Yaesu Orange-Gold -> White
+            return when {
+                v < 0.25f -> {
+                    val t = v / 0.25f
+                    argb(255, (8 * t).roundToInt(), (10 + 25 * t).roundToInt(), (24 + 130 * t).roundToInt())
+                }
+                v < 0.55f -> {
+                    val t = (v - 0.25f) / 0.30f
+                    argb(255, (8 + 150 * t).roundToInt(), (35 + 45 * t).roundToInt(), (154 + 65 * t).roundToInt())
+                }
+                v < 0.82f -> {
+                    val t = (v - 0.55f) / 0.27f
+                    argb(255, (158 + 97 * t).roundToInt(), (80 + 100 * t).roundToInt(), (219 * (1f - t)).roundToInt())
+                }
+                else -> {
+                    val t = (v - 0.82f) / 0.18f
+                    argb(255, 255, (180 + 75 * t).roundToInt(), (240 * t).roundToInt())
+                }
+            }
+        }
+        if (themeMode == OmniThemeMode.KENWOOD_TS990_CONSOLE) {
+            // Iconic Kenwood TS-890S / TS-990S lab palette: Charcoal -> Emerald -> Phosphor Green -> Warm Gold -> White
+            return when {
+                v < 0.30f -> {
+                    val t = v / 0.30f
+                    argb(255, (10 * t).roundToInt(), (18 + 80 * t).roundToInt(), (18 + 52 * t).roundToInt())
+                }
+                v < 0.60f -> {
+                    val t = (v - 0.30f) / 0.30f
+                    argb(255, (10 + 60 * t).roundToInt(), (98 + 110 * t).roundToInt(), (70 + 35 * t).roundToInt())
+                }
+                v < 0.85f -> {
+                    val t = (v - 0.60f) / 0.25f
+                    argb(255, (70 + 180 * t).roundToInt(), (208 + 12 * t).roundToInt(), (105 * (1f - t)).roundToInt())
+                }
+                else -> {
+                    val t = (v - 0.85f) / 0.15f
+                    argb(255, 255, (220 + 35 * t).roundToInt(), (220 * t).roundToInt())
+                }
+            }
+        }
         return when {
             v < 0.25f -> {
                 val t = v / 0.25f

@@ -36,6 +36,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,10 +47,14 @@ import org.ea2oy.omnishack.core.model.AudioLevelTelemetry
 import org.ea2oy.omnishack.core.model.ClockStatus
 import org.ea2oy.omnishack.core.model.HealthLevel
 import org.ea2oy.omnishack.core.model.RigTelemetry
+import org.ea2oy.omnishack.core.model.SMeterStyle
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Flagship Icom/SDR-Control Style VFO Instrument Header (Carbon HMI Redesign §4.1):
@@ -68,6 +74,7 @@ fun OmniVfoInstrumentHeader(
     maxAllowedClockMs: Int,
     batteryOptimizationOk: Boolean,
     isExpandedTablet: Boolean,
+    sMeterStyle: SMeterStyle = SMeterStyle.ICOM_SEGMENTED,
     onOpenBandMatrix: () -> Unit,
     onOpenModeDeck: () -> Unit,
     onOpenDoctor: () -> Unit,
@@ -263,6 +270,7 @@ fun OmniVfoInstrumentHeader(
                 OmniCalibratedSegmentedMeter(
                     rigTelemetry = rigTelemetry,
                     audioTelemetry = audioTelemetry,
+                    sMeterStyle = sMeterStyle,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -319,6 +327,7 @@ private fun LedDot(code: String, level: HealthLevel) {
 fun OmniCalibratedSegmentedMeter(
     rigTelemetry: RigTelemetry,
     audioTelemetry: AudioLevelTelemetry,
+    sMeterStyle: SMeterStyle = SMeterStyle.ICOM_SEGMENTED,
     modifier: Modifier = Modifier
 ) {
     val radioColors = LocalOmniRadioColors.current
@@ -342,24 +351,124 @@ fun OmniCalibratedSegmentedMeter(
             if (sFrac > 0.01f) sFrac else ((audioTelemetry.rxRmsDbfs + 60f) / 60f).coerceIn(0f, 1f)
         }
 
-        Canvas(modifier = Modifier.weight(1f).height(14.dp)) {
-            val segments = 20
-            val gap = 2.dp.toPx()
-            val segW = (size.width - gap * (segments - 1)) / segments
-            val litCount = (levelFraction * segments).toInt()
-            for (i in 0 until segments) {
-                val active = i < litCount
-                val segColor = when {
-                    i >= 16 -> radioColors.txActiveRed
-                    i >= 11 -> radioColors.txArmedAmber
-                    else -> radioColors.rxGreen
+        val meterHeight = if (sMeterStyle == SMeterStyle.YAESU_ANALOG_ARC) 28.dp else 16.dp
+        Canvas(modifier = Modifier.weight(1f).height(meterHeight)) {
+            when (sMeterStyle) {
+                SMeterStyle.ICOM_SEGMENTED -> {
+                    val segments = 20
+                    val gap = 2.dp.toPx()
+                    val segW = (size.width - gap * (segments - 1)) / segments
+                    val litCount = (levelFraction * segments).toInt()
+                    for (i in 0 until segments) {
+                        val active = i < litCount
+                        val segColor = when {
+                            i >= 16 -> radioColors.txActiveRed
+                            i >= 11 -> radioColors.txArmedAmber
+                            else -> radioColors.rxGreen
+                        }
+                        drawRoundRect(
+                            color = if (active) segColor else radioColors.borderHairline.copy(alpha = 0.55f),
+                            topLeft = Offset(i * (segW + gap), 2f),
+                            size = Size(segW, size.height - 4f),
+                            cornerRadius = CornerRadius(2f, 2f)
+                        )
+                    }
                 }
-                drawRoundRect(
-                    color = if (active) segColor else radioColors.borderHairline.copy(alpha = 0.55f),
-                    topLeft = Offset(i * (segW + gap), 1f),
-                    size = Size(segW, size.height - 2f),
-                    cornerRadius = CornerRadius(2f, 2f)
-                )
+
+                SMeterStyle.YAESU_ANALOG_ARC -> {
+                    // Iconic Yaesu FTX-1 / FTDX10 Analog-Digital Arc Meter with live luminous needle!
+                    val arcW = size.width.coerceAtMost(size.height * 3.8f)
+                    val left = (size.width - arcW) / 2f
+                    val arcRadius = arcW * 0.62f
+                    val pivotX = size.width / 2f
+                    val pivotY = size.height + arcRadius * 0.36f
+                    val arcTopLeft = Offset(pivotX - arcRadius, pivotY - arcRadius)
+                    val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
+
+                    // Background arc (-135° to -45° = 90° sweep)
+                    drawArc(
+                        color = radioColors.borderHairline.copy(alpha = 0.7f),
+                        startAngle = 225f,
+                        sweepAngle = 90f,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = 4.5f, cap = StrokeCap.Round)
+                    )
+                    // Green S1..S9 zone (first 58°)
+                    drawArc(
+                        color = radioColors.rxGreen,
+                        startAngle = 225f,
+                        sweepAngle = 56f,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = 4.5f, cap = StrokeCap.Round)
+                    )
+                    // Red +20/+40/+60 dB zone (last 32°)
+                    drawArc(
+                        color = radioColors.txActiveRed,
+                        startAngle = 283f,
+                        sweepAngle = 32f,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = 4.5f, cap = StrokeCap.Round)
+                    )
+                    // Sweeping luminous needle
+                    val needleAngleDeg = 225.0 + levelFraction * 90.0
+                    val rad = needleAngleDeg * PI / 180.0
+                    val tipX = pivotX + (arcRadius * 0.96f * cos(rad)).toFloat()
+                    val tipY = pivotY + (arcRadius * 0.96f * sin(rad)).toFloat()
+                    val baseX = pivotX + (arcRadius * 0.55f * cos(rad)).toFloat()
+                    val baseY = pivotY + (arcRadius * 0.55f * sin(rad)).toFloat()
+                    drawLine(
+                        color = radioColors.vfoAccentCyan,
+                        start = Offset(baseX, baseY),
+                        end = Offset(tipX, tipY),
+                        strokeWidth = 3.2f,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(color = Color.White, radius = 3.2f, center = Offset(tipX, tipY))
+                }
+
+                SMeterStyle.KENWOOD_LAB_DUAL -> {
+                    // Iconic Kenwood TS-890S / TS-990S Studio Dual-Track Bar + Precision Ticks!
+                    val barH = size.height * 0.52f
+                    drawRoundRect(
+                        color = radioColors.borderHairline.copy(alpha = 0.5f),
+                        topLeft = Offset(0f, 1f),
+                        size = Size(size.width, barH),
+                        cornerRadius = CornerRadius(2f, 2f)
+                    )
+                    val fillW = size.width * levelFraction
+                    val fillColor = when {
+                        levelFraction > 0.8f -> radioColors.txActiveRed
+                        levelFraction > 0.58f -> radioColors.vfoAccentCyan
+                        else -> radioColors.rxGreen
+                    }
+                    drawRoundRect(
+                        color = fillColor,
+                        topLeft = Offset(0f, 1f),
+                        size = Size(fillW, barH),
+                        cornerRadius = CornerRadius(2f, 2f)
+                    )
+                    // Floating gold peak marker
+                    val peakX = (fillW + 4f).coerceAtMost(size.width - 2f)
+                    drawLine(radioColors.vfoAccentCyan, Offset(peakX, 0f), Offset(peakX, barH + 2f), 2.5f)
+                    // Fine lower laboratory scale ticks (S1..S9..+60)
+                    val tickTop = barH + 4f
+                    for (t in 0..12) {
+                        val tx = (t / 12f) * size.width
+                        val major = t % 3 == 0
+                        drawLine(
+                            color = if (t >= 9) radioColors.txActiveRed else radioColors.vfoPrimaryText.copy(alpha = if (major) 0.7f else 0.35f),
+                            start = Offset(tx, tickTop),
+                            end = Offset(tx, if (major) size.height else tickTop + 3f),
+                            strokeWidth = if (major) 1.5f else 1f
+                        )
+                    }
+                }
             }
         }
 
