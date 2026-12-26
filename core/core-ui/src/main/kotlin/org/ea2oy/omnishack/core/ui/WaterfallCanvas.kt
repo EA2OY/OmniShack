@@ -56,6 +56,7 @@ class WaterfallBitmapStore(
     val widthBins: Int = 512,
     val heightRows: Int = 144
 ) {
+    val bitmapLock = Any()
     val bitmap: Bitmap = Bitmap.createBitmap(widthBins, heightRows, Bitmap.Config.ARGB_8888)
     private val rowPixels = IntArray(widthBins)
     private val allPixels = IntArray(widthBins * heightRows)
@@ -65,20 +66,22 @@ class WaterfallBitmapStore(
         private set
 
     fun pushRow(normalizedBins: FloatArray, themeMode: OmniThemeMode) {
-        System.arraycopy(allPixels, 0, allPixels, widthBins, widthBins * (heightRows - 1))
-        val count = minOf(widthBins, normalizedBins.size)
-        for (x in 0 until count) {
-            val v = normalizedBins[x].coerceIn(0f, 1f)
-            // Fast attack / smooth release for SDR-Control style Panadapter
-            val prev = smoothedSpectrumBins[x]
-            smoothedSpectrumBins[x] = if (v > prev) prev * 0.45f + v * 0.55f else prev * 0.82f + v * 0.18f
-            // Slow-decay Peak Hold trace
-            val prevPeak = peakHoldBins[x]
-            peakHoldBins[x] = if (v >= prevPeak) v else (prevPeak - 0.006f).coerceAtLeast(v)
-            rowPixels[x] = mapIntensityToColor(v, themeMode)
+        synchronized(bitmapLock) {
+            System.arraycopy(allPixels, 0, allPixels, widthBins, widthBins * (heightRows - 1))
+            val count = minOf(widthBins, normalizedBins.size)
+            for (x in 0 until count) {
+                val v = normalizedBins[x].coerceIn(0f, 1f)
+                // Fast attack / smooth release for SDR-Control style Panadapter
+                val prev = smoothedSpectrumBins[x]
+                smoothedSpectrumBins[x] = if (v > prev) prev * 0.45f + v * 0.55f else prev * 0.82f + v * 0.18f
+                // Slow-decay Peak Hold trace
+                val prevPeak = peakHoldBins[x]
+                peakHoldBins[x] = if (v >= prevPeak) v else (prevPeak - 0.006f).coerceAtLeast(v)
+                rowPixels[x] = mapIntensityToColor(v, themeMode)
+            }
+            System.arraycopy(rowPixels, 0, allPixels, 0, widthBins)
+            bitmap.setPixels(allPixels, 0, widthBins, 0, 0, widthBins, heightRows)
         }
-        System.arraycopy(rowPixels, 0, allPixels, 0, widthBins)
-        bitmap.setPixels(allPixels, 0, widthBins, 0, 0, widthBins, heightRows)
         frameCounter++
     }
 
@@ -175,20 +178,24 @@ fun OmniSpectrumWaterfallDock(
 ) {
     val radioColors = LocalOmniRadioColors.current
     val view = LocalView.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
     var dragFreqHz by remember { mutableStateOf<Float?>(null) }
     var lastHapticFreq by remember { mutableFloatStateOf(0f) }
 
-    val labelPaint = remember(radioColors.vfoPrimaryText) {
+    val labelTextPx = with(density) { 10.sp.toPx() }
+    val flagTextPx = with(density) { 9.5.sp.toPx() }
+
+    val labelPaint = remember(radioColors.vfoPrimaryText, labelTextPx) {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = radioColors.vfoPrimaryText.copy(alpha = 0.82f).toArgb()
-            textSize = 24f
+            color = radioColors.vfoPrimaryText.copy(alpha = 0.85f).toArgb()
+            textSize = labelTextPx
             typeface = android.graphics.Typeface.MONOSPACE
         }
     }
-    val flagPaint = remember(radioColors.vfoPrimaryText) {
+    val flagPaint = remember(radioColors.vfoPrimaryText, flagTextPx) {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = radioColors.vfoPrimaryText.toArgb()
-            textSize = 22f
+            textSize = flagTextPx
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
         }
     }
@@ -302,12 +309,14 @@ fun OmniSpectrumWaterfallDock(
                     f += 250f
                 }
 
-                // 3) HIGH-DEF WATERFALL (Bottom 66%)
-                drawImage(
-                    image = store.bitmap.asImageBitmap(),
-                    dstOffset = IntOffset(0, wfTop.roundToInt()),
-                    dstSize = IntSize(size.width.roundToInt(), wfH.roundToInt())
-                )
+                // 3) HIGH-DEF WATERFALL (Bottom 66%) — synchronized against DSP background writer
+                synchronized(store.bitmapLock) {
+                    drawImage(
+                        image = store.bitmap.asImageBitmap(),
+                        dstOffset = IntOffset(0, wfTop.roundToInt()),
+                        dstSize = IntSize(size.width.roundToInt(), wfH.roundToInt())
+                    )
+                }
 
                 // Gridlines across Panadapter + Waterfall
                 var gf = 500f

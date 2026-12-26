@@ -1,5 +1,7 @@
 package org.ea2oy.omnishack.features.help
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,9 +59,14 @@ fun OnboardingWizardScreen(
             .padding(20.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Text(
-                text = "Bienvenido a OmniShack (Paso ${step + 1}/4)",
+                text = "Configuración Inicial OmniShack (${step + 1}/4)",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -67,24 +74,24 @@ fun OnboardingWizardScreen(
             when (step) {
                 0 -> {
                     Text(
-                        "Suite radioaficionado multimodo 100% libre (GPLv3). Elige cómo quieres empezar hoy:",
+                        "Selecciona el modo de inicio de estación:",
                         fontSize = 13.sp
                     )
                     DoorCard(
-                        title = "1. Conectar mi Emisora (USB / Hub / Jack)",
-                        subtitle = "IC-7300, IC-7100, mcHF, Yaesu, Kenwood, Xiegu o tarjeta de sonido externa.",
+                        title = "1. Conectar transceptor (USB / Hub / Jack)",
+                        subtitle = "Icom, Yaesu, Kenwood, mcHF, QMX, Xiegu o tarjeta de sonido USB.",
                         selected = selectedDoor == OnboardingDoor.CONNECT_RADIO,
                         onClick = { selectedDoor = OnboardingDoor.CONNECT_RADIO }
                     )
                     DoorCard(
-                        title = "2. Solo Escucha (SWL / Sin TX)",
-                        subtitle = "Decodifica FT8/FT4 usando el micrófono o cable de audio del móvil con PTT desactivado.",
+                        title = "2. Solo escucha (SWL / TX bloqueado)",
+                        subtitle = "Decodifica mediante micrófono o cable de audio con PTT desactivado.",
                         selected = selectedDoor == OnboardingDoor.SWL_LISTEN_ONLY,
                         onClick = { selectedDoor = OnboardingDoor.SWL_LISTEN_ONLY }
                     )
                     DoorCard(
-                        title = "3. Modo Simulador (Sin radio conectada)",
-                        subtitle = "Prueba el waterfall, decodificador FT8/FT4, Auto-QSO y Logbook ahora mismo.",
+                        title = "3. Modo simulador (sin equipo conectado)",
+                        subtitle = "Opera cascada, FT8/FT4, secuenciador automático y Logbook con señales locales.",
                         selected = selectedDoor == OnboardingDoor.SIMULATOR_SANDBOX,
                         onClick = { selectedDoor = OnboardingDoor.SIMULATOR_SANDBOX }
                     )
@@ -92,37 +99,37 @@ fun OnboardingWizardScreen(
 
                 1 -> {
                     Text(
-                        "Introduce tu indicativo y cuadrícula Maidenhead (puedes cambiarlo cuando salgas en /P o POTA):",
+                        "Introduce tu indicativo y tu cuadrícula Maidenhead. Puedes modificarlos en cualquier momento desde Radio/Audio.",
                         fontSize = 13.sp
                     )
                     OutlinedTextField(
                         value = callsign,
                         onValueChange = { callsign = it.uppercase().trim() },
-                        label = { Text("Tu Indicativo (ej. EA2OY o SWL)") },
+                        label = { Text("Indicativo (ej. EA2OY o SWL)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = grid,
                         onValueChange = { grid = it.uppercase().trim() },
-                        label = { Text("Grid Locator (4 o 6 caracteres, ej. IN92)") },
+                        label = { Text("Locator Maidenhead (4 o 6 caracteres, ej. IN92)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
 
                 2 -> {
-                    Text("Seguridad RF y Fiabilidad Android:", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Reglas de seguridad RF y operación en Android:", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("• Botón físico VOLUMEN ABAJO = Pánico PTT OFF inmediato (incluso si la RFI bloquea la pantalla táctil).", fontSize = 12.sp)
-                            Text("• DTR y RTS se inicializan siempre a OFF al abrir cualquier puerto USB-Serial.", fontSize = 12.sp)
-                            Text("• Watchdog TOT por software corta cualquier TX atascada automáticamente.", fontSize = 12.sp)
+                            Text("• Tecla física Volumen Abajo: corta el PTT de inmediato aunque la RFI bloquee la pantalla táctil.", fontSize = 12.sp)
+                            Text("• Líneas serie USB: DTR y RTS se fijan en OFF antes de abrir el puerto.", fontSize = 12.sp)
+                            Text("• Temporizador TOT: corta cualquier transmisión que supere el límite configurado.", fontSize = 12.sp)
                             Text(
                                 text = if (batteryOptimizationOk) {
-                                    "• Batería: Sin restricciones (óptimo para QSOs en segundo plano)."
+                                    "• Batería Android: sin restricciones activas."
                                 } else {
-                                    "• Batería: Android tiene optimización activa. Recomienda poner OmniShack en 'Sin restricciones' en Ajustes."
+                                    "• Batería Android: optimización activa. Configura OmniShack en Sin restricciones en Ajustes de Android."
                                 },
                                 fontSize = 12.sp
                             )
@@ -131,13 +138,13 @@ fun OnboardingWizardScreen(
                 }
 
                 3 -> {
-                    Text("¡Estación lista!", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Estación configurada", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(
-                        "Modo inicial: ${selectedDoor.name}\nIndicativo: ${callsign.ifBlank { "EA2OY" }}\nGrid: ${grid.ifBlank { "IN92" }}",
+                        "Inicio: ${selectedDoor.name}\nIndicativo: ${callsign.ifBlank { "EA2OY" }}\nLocator: ${grid.ifBlank { "IN92" }}",
                         fontSize = 13.sp
                     )
                     Text(
-                        "Recuerda: el botón '?' (Ayuda / Doctor de Estación) incluye guías offline de menús exactos para IC-7300, IC-7100, mcHF, Hubs USB y adaptadores Jack.",
+                        "La pestaña Doctor contiene guías offline de menús para Icom, Yaesu, mcHF, hubs USB y adaptadores Jack.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.ea2oy.omnishack.core.model.AudioChannelSelection
 import org.ea2oy.omnishack.core.model.AudioDeviceDescriptor
 import org.ea2oy.omnishack.core.model.AudioLevelTelemetry
 import org.ea2oy.omnishack.core.model.AudioRoutingConfig
@@ -35,6 +36,7 @@ internal class NativeOboeBridge {
     external fun nativeSetChannels(handle: Long, rxChannelMode: Int, txChannelMode: Int)
     external fun nativeReadRx(handle: Long, outArray: FloatArray, maxCount: Int): Int
     external fun nativeWriteTx(handle: Long, inArray: FloatArray, count: Int): Int
+    external fun nativeGetTxBufferedFrames(handle: Long): Int
     external fun nativeGetMetrics(handle: Long): FloatArray
     external fun nativeGetLastRxTimestampNs(handle: Long): Long
     external fun nativeGetActivePreset(handle: Long): String
@@ -53,6 +55,7 @@ internal class NativeOboeBridge {
 class OmniAudioEngine(context: Context) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val bridge = NativeOboeBridge()
+    @Volatile
     private var nativeHandle: Long = bridge.nativeCreate()
     private var txFocusRequest: AudioFocusRequest? = null
 
@@ -142,16 +145,35 @@ class OmniAudioEngine(context: Context) {
 
     fun updateGains(rxPreGainDb: Float, txGainDb: Float) {
         activeConfig = activeConfig.copy(rxPreGainDb = rxPreGainDb, txGainDb = txGainDb)
-        bridge.nativeSetGains(nativeHandle, rxPreGainDb, txGainDb)
+        val h = nativeHandle
+        if (h != 0L) bridge.nativeSetGains(h, rxPreGainDb, txGainDb)
     }
 
-    fun readRxSamples(out: FloatArray, maxCount: Int = out.size): Int =
-        bridge.nativeReadRx(nativeHandle, out, maxCount)
+    fun updateChannels(rxChannel: AudioChannelSelection, txChannel: AudioChannelSelection) {
+        activeConfig = activeConfig.copy(rxChannel = rxChannel, txChannel = txChannel)
+        val h = nativeHandle
+        if (h != 0L) bridge.nativeSetChannels(h, rxChannel.ordinal, txChannel.ordinal)
+    }
 
-    fun writeTxSamples(samples: FloatArray, count: Int = samples.size): Int =
-        bridge.nativeWriteTx(nativeHandle, samples, count)
+    fun readRxSamples(out: FloatArray, maxCount: Int = out.size): Int {
+        val h = nativeHandle
+        return if (h != 0L) bridge.nativeReadRx(h, out, maxCount) else 0
+    }
 
-    fun lastRxTimestampNs(): Long = bridge.nativeGetLastRxTimestampNs(nativeHandle)
+    fun writeTxSamples(samples: FloatArray, count: Int = samples.size): Int {
+        val h = nativeHandle
+        return if (h != 0L) bridge.nativeWriteTx(h, samples, count) else 0
+    }
+
+    fun getTxBufferedFrames(): Int {
+        val h = nativeHandle
+        return if (h != 0L) bridge.nativeGetTxBufferedFrames(h) else 0
+    }
+
+    fun lastRxTimestampNs(): Long {
+        val h = nativeHandle
+        return if (h != 0L) bridge.nativeGetLastRxTimestampNs(h) else 0L
+    }
 
     fun pollMetrics(): AudioLevelTelemetry {
         val m = bridge.nativeGetMetrics(nativeHandle)

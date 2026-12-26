@@ -6,11 +6,14 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.hardware.usb.UsbManager
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +21,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.ea2oy.omnishack.core.audio.OmniAudioEngine
 import org.ea2oy.omnishack.core.awards.CtyDatDatabase
 import org.ea2oy.omnishack.core.cat.BluetoothSppCatTransport
@@ -56,6 +61,7 @@ import org.ea2oy.omnishack.features.qsl.QslLabelAndThermalEngine
 import org.ea2oy.omnishack.modes.api.ModeCommand
 import org.ea2oy.omnishack.modes.api.QsoDraftBus
 import org.ea2oy.omnishack.modes.api.QsoDraftEvent
+import org.ea2oy.omnishack.modes.freedv.AdvancedNativeModems
 import org.ea2oy.omnishack.modes.ft.FtModemDriver
 import org.ea2oy.omnishack.modes.ft.WsjtxUdpEmitter
 import org.ea2oy.omnishack.modes.hfclassic.HfClassicLiveSession
@@ -80,7 +86,7 @@ import kotlin.math.sin
 class OmniShackController(private val appContext: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    val clock = VirtualPrecisionClock()
+    val clock = VirtualPrecisionClock(elapsedRealtimeNanosProvider = { SystemClock.elapsedRealtimeNanos() })
     private val gnssBridge = AndroidGnssClockBridge(appContext, clock)
     val rigController = RigController(scope)
     val audioEngine = OmniAudioEngine(appContext)
@@ -93,6 +99,11 @@ class OmniShackController(private val appContext: Context) {
     val syncEngine = SyncFanOutEngine.createDefault()
     val syncCredentialsStore = SyncCredentialsStore.open(appContext)
     private val prefs = appContext.getSharedPreferences("omnishack_prefs", Context.MODE_PRIVATE)
+
+    @Volatile
+    private var workedCallsignsCache: Set<String> = emptySet()
+    @Volatile
+    private var workedDxccCache: Set<String> = emptySet()
 
     private val _syncConfigs = MutableStateFlow(syncCredentialsStore.loadConfigs())
     val syncConfigs: StateFlow<List<SyncServiceConfig>> = _syncConfigs.asStateFlow()
@@ -107,7 +118,12 @@ class OmniShackController(private val appContext: Context) {
         clock = clock,
         qsoDraftBus = qsoDraftBus,
         ctyDb = ctyDb,
-        dialFreqProvider = { rigController.telemetry.value.frequencyHz }
+        dialFreqProvider = { rigController.telemetry.value.frequencyHz },
+        onTransmitSlotPcm12k = { wave12k, label -> transmitPcm12kOverOboe(wave12k, label) },
+        ft2Modulate12k = { bytes, freqHz -> AdvancedNativeModems.nativeFt2Modulate12k(bytes, freqHz) },
+        ft2Demodulate12k = { pcm12k, freqHz -> AdvancedNativeModems.nativeFt2Demodulate12k(pcm12k, freqHz) },
+        workedCallsignsProvider = { workedCallsignsCache },
+        workedDxccProvider = { workedDxccCache }
     )
 
     val js8Controller = Js8SessionController()
@@ -120,6 +136,8 @@ class OmniShackController(private val appContext: Context) {
 
     @Volatile
     private var txAbortFlag = false
+    @Volatile
+    private var remoteVoiceTxActive = false
     private var activeTxPcmJob: Job? = null
 
     val voiceKeyer = VoiceKeyerController(
@@ -127,16 +145,14 @@ class OmniShackController(private val appContext: Context) {
         rigController = rigController,
         clipsDir = File(appContext.filesDir, "dvk_clips"),
         audioPlaybackSink = DvkAudioPlaybackSink { samples, isCancelled ->
-            audioEngine.startTx(_audioConfig.value)
-            val chunk = 1920
-            var pos = 0
-            while (pos < samples.size && !isCancelled()) {
-                val end = minOf(pos + chunk, samples.size)
-                audioEngine.writeTxSamples(samples.copyOfRange(pos, end), end - pos)
-                pos = end
-                delay(35L)
+            try {
+                audioEngine.startTx(_audioConfig.value)
+                streamPcm48kWithBackpressureAndDrain(samples, isCancelled)
+            } finally {
+                withContext(NonCancellable) {
+                    audioEngine.stopTx()
+                }
             }
-            audioEngine.stopTx()
         },
         supportsCivNativeProvider = { _selectedRigProfile.value.supportsNativeDvkCiv }
     )
@@ -201,12 +217,32 @@ class OmniShackController(private val appContext: Context) {
 
     init {
         RadioForegroundService.onEmergencyStopTxCallback = { emergencyStopTx("Botón STOP TX / Volumen Abajo") }
+
+        // Restore persisted operator callsign & Maidenhead locator (P0-07)
+        val savedCall = prefs.getString("station_callsign", "EA2OY").orEmpty().ifBlank { "EA2OY" }
+        val savedGrid = prefs.getString("station_grid", "IN92").orEmpty().ifBlank { "IN92" }
+        ftDriver.onCommand(ModeCommand.UpdateStation(savedCall, savedGrid))
+        js8Controller.updateStation(savedCall, savedGrid)
         ftDriver.start()
 
         // Launch SNTP in parallel at t=0 (Carbon Review §1.3: never block indoors waiting for GPS)
         scope.launch { clock.syncSntp() }
         gnssBridge.start()
         refreshUsbPorts()
+
+        // Maintain live worked Callsign / DXCC sets for B4 & NEW DXCC highlights in FT8/FT4
+        scope.launch {
+            logbookRepo.observeRecentQsos().collect { qsos ->
+                workedCallsignsCache = qsos.mapTo(HashSet(qsos.size)) { it.call.uppercase() }
+                val dxccSet = HashSet<String>()
+                for (q in qsos) {
+                    val country = q.country?.uppercase()
+                        ?: ctyDb?.lookup(q.call)?.name?.uppercase()
+                    if (!country.isNullOrBlank()) dxccSet.add(country)
+                }
+                workedDxccCache = dxccSet
+            }
+        }
 
         // Collect QSO auto-commits into Room WAL with Undo banner + automatic rotative backup
         scope.launch {
@@ -284,8 +320,12 @@ class OmniShackController(private val appContext: Context) {
 
     fun setCustomBaudRateOverride(baudRate: Int) {
         _customBaudRateOverride.value = baudRate
+        val cur = _selectedRigProfile.value
         if (baudRate > 0) {
-            _selectedRigProfile.value = _selectedRigProfile.value.copy(baudRate = baudRate)
+            _selectedRigProfile.value = cur.copy(baudRate = baudRate)
+        } else {
+            val base = BuiltInRigProfiles.all.firstOrNull { it.id == cur.id }
+            if (base != null) _selectedRigProfile.value = cur.copy(baudRate = base.baudRate)
         }
     }
 
@@ -301,9 +341,27 @@ class OmniShackController(private val appContext: Context) {
         scope.launch { rigController.setModulation(modulation) }
     }
 
+    /**
+     * Real PTT Remote Voice (P0-07): engages CAT PTT + live 48 kHz Mic -> MobileVoiceAudioEnhancer TX -> Oboe TX!
+     */
     fun toggleManualVoicePtt() {
         val nextTx = !rigController.telemetry.value.isTransmitting
-        scope.launch { rigController.setPtt(nextTx) }
+        scope.launch {
+            if (nextTx) {
+                if (!audioEngine.telemetry.value.rxStreamActive) {
+                    audioEngine.startRx(_audioConfig.value)
+                }
+                audioEngine.startTx(_audioConfig.value)
+                remoteVoiceTxActive = true
+                rigController.setPtt(true)
+            } else {
+                remoteVoiceTxActive = false
+                withContext(NonCancellable) {
+                    audioEngine.stopTx()
+                    rigController.setPtt(false)
+                }
+            }
+        }
     }
 
     fun saveQuickSatelliteQso(qso: QsoRecord) {
@@ -328,22 +386,41 @@ class OmniShackController(private val appContext: Context) {
 
     fun connectUsbSerialPort(port: DiscoveredUsbSerialPort) {
         val usbMgr = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
+        // Never hijack a NanoVNA (0x0483:0x5740) as a CAT transceiver!
+        if (port.vendorId == UsbSerialCatTransport.VID_STM32 &&
+            port.productId == UsbSerialCatTransport.PID_NANOVNA_CDC &&
+            (port.device.productName?.contains("NanoVNA", ignoreCase = true) == true)
+        ) {
+            _activeUsbPortLabel.value = "NanoVNA detectado — úsalo desde la pestaña FreeDV & NanoVNA"
+            return
+        }
         val profile = _selectedRigProfile.value.let { current ->
-            when {
-                port.vendorId == UsbSerialCatTransport.VID_STM32 && port.productId == UsbSerialCatTransport.PID_MCHF_UHSDR ->
-                    BuiltInRigProfiles.MCHF_UHSDR
-                port.vendorId == UsbSerialCatTransport.VID_SILABS && port.productId == UsbSerialCatTransport.PID_CP2105_DUAL ->
-                    BuiltInRigProfiles.ICOM_IC_7100
-                port.vendorId == UsbSerialCatTransport.VID_SILABS && port.productId == UsbSerialCatTransport.PID_CP2102 ->
-                    BuiltInRigProfiles.ICOM_IC_7300
-                current.id == BuiltInRigProfiles.SIMULATOR_VOX.id -> BuiltInRigProfiles.ICOM_IC_7300
-                else -> current
+            // Only auto-pick by VID/PID when operator is still on Simulator (never overwrite chosen Yaesu/Kenwood/Icom!)
+            if (current.id != BuiltInRigProfiles.SIMULATOR_VOX.id) {
+                current
+            } else {
+                when {
+                    port.vendorId == UsbSerialCatTransport.VID_STM32 && port.productId == UsbSerialCatTransport.PID_MCHF_UHSDR ->
+                        BuiltInRigProfiles.MCHF_UHSDR
+                    port.vendorId == UsbSerialCatTransport.VID_ICOM && port.productId == UsbSerialCatTransport.PID_ICOM_705 ->
+                        BuiltInRigProfiles.ICOM_IC_705
+                    port.vendorId == UsbSerialCatTransport.VID_ICOM && port.productId == UsbSerialCatTransport.PID_ICOM_9700 ->
+                        BuiltInRigProfiles.ICOM_IC_9700
+                    port.vendorId == UsbSerialCatTransport.VID_ICOM && port.productId == UsbSerialCatTransport.PID_ICOM_7610 ->
+                        BuiltInRigProfiles.ICOM_IC_7610
+                    port.vendorId == UsbSerialCatTransport.VID_SILABS && port.productId == UsbSerialCatTransport.PID_CP2105_DUAL ->
+                        BuiltInRigProfiles.ICOM_IC_7100
+                    else -> BuiltInRigProfiles.ICOM_IC_7300
+                }
             }
         }
-        _selectedRigProfile.value = profile
+        val effective = if (_customBaudRateOverride.value > 0 && profile.baudRate > 0) {
+            profile.copy(baudRate = _customBaudRateOverride.value)
+        } else profile
+        _selectedRigProfile.value = effective
         scope.launch {
             val transport = port.createTransport(usbMgr)
-            val ok = rigController.connect(profile, transport)
+            val ok = rigController.connect(effective, transport)
             if (ok) {
                 _activeUsbPortLabel.value = port.displayLabel
                 ftDriver.setSimulatorMode(false)
@@ -351,8 +428,21 @@ class OmniShackController(private val appContext: Context) {
         }
     }
 
+    fun updateStationIdentity(callsign: String, grid: String) {
+        val cleanCall = callsign.trim().uppercase()
+        val cleanGrid = grid.trim().uppercase().take(6)
+        ftDriver.onCommand(ModeCommand.UpdateStation(cleanCall, cleanGrid))
+        js8Controller.updateStation(cleanCall, cleanGrid)
+        prefs.edit {
+            if (cleanCall.isNotBlank()) putString("station_callsign", cleanCall)
+            if (cleanGrid.isNotBlank()) putString("station_grid", cleanGrid)
+        }
+    }
+
     fun completeOnboarding(callsign: String, grid: String, simulatorMode: Boolean) {
-        ftDriver.onCommand(ModeCommand.UpdateStation(callsign, grid))
+        val cleanCall = callsign.trim().uppercase().ifBlank { "EA2OY" }
+        val cleanGrid = grid.trim().uppercase().take(6).ifBlank { "IN92" }
+        updateStationIdentity(cleanCall, cleanGrid)
         ftDriver.setSimulatorMode(simulatorMode)
         prefs.edit { putBoolean("onboarding_completed", true) }
         _showOnboarding.value = false
@@ -416,8 +506,13 @@ class OmniShackController(private val appContext: Context) {
     }
 
     fun updateAudioConfig(config: AudioRoutingConfig) {
+        val prev = _audioConfig.value
         _audioConfig.value = config
         audioEngine.updateGains(config.rxPreGainDb, config.txGainDb)
+        audioEngine.updateChannels(config.rxChannel, config.txChannel)
+        if (prev.inputDeviceId != config.inputDeviceId && audioEngine.telemetry.value.rxStreamActive) {
+            audioEngine.startRx(config)
+        }
     }
 
     fun startAudioRx() {
@@ -441,6 +536,7 @@ class OmniShackController(private val appContext: Context) {
 
     fun emergencyStopTx(reason: String = "Parada de emergencia") {
         txAbortFlag = true
+        remoteVoiceTxActive = false
         activeTxPcmJob?.cancel()
         activeTxPcmJob = null
         ftDriver.onCommand(ModeCommand.AbortTxImmediately)
@@ -455,58 +551,94 @@ class OmniShackController(private val appContext: Context) {
     }
 
     /**
+     * Streams 48 kHz PCM into Oboe TX with strict ring-buffer backpressure (zero silent drops even on
+     * 120 s SSTV PD120) and waits for the ring buffer to drain cleanly so the final Costas sync / speech tail
+     * is never truncated (P0-02).
+     */
+    private suspend fun streamPcm48kWithBackpressureAndDrain(
+        pcm48k: FloatArray,
+        isCancelled: () -> Boolean
+    ) {
+        val chunk = 1920 // 40 ms @ 48 kHz
+        var pos = 0
+        while (pos < pcm48k.size && !isCancelled()) {
+            val end = minOf(pos + chunk, pcm48k.size)
+            val slice = pcm48k.copyOfRange(pos, end)
+            var written = audioEngine.writeTxSamples(slice, slice.size)
+            if (written <= 0) {
+                delay(15L)
+                continue
+            }
+            pos += written
+            // Pace smoothly when buffer has >= 240 ms queued
+            if (audioEngine.getTxBufferedFrames() > 11_520) {
+                delay(25L)
+            }
+        }
+        // Drain remaining samples in Oboe ring buffer unless aborted!
+        var drainWaitMs = 0L
+        while (!isCancelled() && audioEngine.getTxBufferedFrames() > 0 && drainWaitMs < 3_000L) {
+            delay(20L)
+            drainWaitMs += 20L
+        }
+    }
+
+    /**
      * Universal Real-Time Oboe TX + CAT PTT Transmitter for ALL 12 kHz digital modems
-     * (JS8, PSK31/63/125, RTTY, CW, SSTV, APRS Bell 202, FT):
-     * Linearly upsamples 12 kHz -> 48 kHz, engages CAT PTT with lead/tail guard, streams via Oboe TX,
-     * and guarantees instant abort on Volume-Down / ESC / STOP TX!
+     * (FT8/FT4/FT2/WSPR, JS8, PSK31/63/125, RTTY, CW, SSTV, APRS Bell 202):
+     * Uses native C++ Blackman FIR 4x interpolation (12 kHz -> 48 kHz), engages CAT PTT with lead/tail guard,
+     * streams with backpressure + full tail drain, and guarantees NonCancellable PTT OFF on abort (P0-02)!
      */
     fun transmitPcm12kOverOboe(pcm12k: FloatArray, reason: String = "TX Digital") {
         if (pcm12k.isEmpty()) return
-        activeTxPcmJob?.cancel()
-        txAbortFlag = false
-        val pcm48k = upsample12kTo48k(pcm12k)
+        val prevJob = activeTxPcmJob
+        txAbortFlag = true
+        prevJob?.cancel()
+        val pcm48k = upsample12kTo48kFir(pcm12k)
         activeTxPcmJob = scope.launch {
+            prevJob?.cancelAndJoin()
+            txAbortFlag = false
             val prof = _selectedRigProfile.value
             try {
                 rigController.setPtt(true)
                 delay(prof.txLeadMs.toLong().coerceAtLeast(15L))
                 audioEngine.startTx(_audioConfig.value)
-                val chunk = 1920 // 40 ms @ 48 kHz
-                var pos = 0
-                while (isActive && !txAbortFlag && pos < pcm48k.size) {
-                    val end = minOf(pos + chunk, pcm48k.size)
-                    audioEngine.writeTxSamples(pcm48k.copyOfRange(pos, end), end - pos)
-                    pos = end
-                    delay(38L)
-                }
+                streamPcm48kWithBackpressureAndDrain(pcm48k) { !isActive || txAbortFlag }
             } finally {
-                audioEngine.stopTx()
-                delay(prof.rxDelayMs.toLong().coerceAtLeast(15L))
-                rigController.setPtt(false)
+                withContext(NonCancellable) {
+                    audioEngine.stopTx()
+                    delay(prof.rxDelayMs.toLong().coerceAtLeast(15L))
+                    rigController.setPtt(false)
+                }
             }
         }
     }
 
-    private fun upsample12kTo48k(src12k: FloatArray): FloatArray {
+    private fun upsample12kTo48kFir(src12k: FloatArray): FloatArray {
         val out = FloatArray(src12k.size * 4)
-        for (i in src12k.indices) {
-            val a = src12k[i]
-            val b = if (i + 1 < src12k.size) src12k[i + 1] else a
-            val base = i * 4
-            out[base] = a
-            out[base + 1] = a + 0.25f * (b - a)
-            out[base + 2] = a + 0.50f * (b - a)
-            out[base + 3] = a + 0.75f * (b - a)
-        }
-        return out
+        val produced = dspEngine.interpolate12kTo48k(src12k, src12k.size, out)
+        return if (produced > 0) out.copyOf(produced) else out
     }
 
     fun transmitJs8FramesOverOboe(frames: List<String>) {
         if (frames.isEmpty()) return
         val speed = js8Controller.state.value.speed
         val freq = js8Controller.state.value.rxFreqHz
-        val pcm = Js8ProtocolCodec.synthesizePcm12k(frames.first(), speed = speed, baseFreqHz = freq)
-        transmitPcm12kOverOboe(pcm, "JS8 ${speed.name}")
+        // Synthesize ALL frames in multi-frame JS8 message (P0-02) with 120 ms inter-frame guard
+        val guardSamples = 1_440 // 120 ms @ 12 kHz
+        val chunks = frames.map { frame ->
+            Js8ProtocolCodec.synthesizePcm12k(frame, speed = speed, baseFreqHz = freq)
+        }
+        val totalLen = chunks.sumOf { it.size } + guardSamples * (chunks.size - 1).coerceAtLeast(0)
+        val merged = FloatArray(totalLen)
+        var pos = 0
+        for (idx in chunks.indices) {
+            val c = chunks[idx]
+            System.arraycopy(c, 0, merged, pos, c.size)
+            pos += c.size
+            if (idx < chunks.lastIndex) pos += guardSamples
+        }
+        transmitPcm12kOverOboe(merged, "JS8 ${speed.name} (${frames.size} tramas)")
     }
 
     fun transmitSstvTestBars(mode: SstvMode) {
@@ -604,7 +736,9 @@ class OmniShackController(private val appContext: Context) {
             val dir = File(appContext.filesDir, "log_exports").apply { mkdirs() }
             val outFile = File(dir, "omnishack_${format.lowercase()}_${System.currentTimeMillis()}.$ext")
             outFile.writeText(content)
-            onFileReady(outFile, mime)
+            withContext(Dispatchers.Main) {
+                onFileReady(outFile, mime)
+            }
         }
     }
 
@@ -677,8 +811,13 @@ class OmniShackController(private val appContext: Context) {
                     if (voiceKeyer.state.value.recordingSlotIndex != null) {
                         voiceKeyer.appendLiveMicSamples48k(rx48k, readCount)
                     }
-                    // 1b) Apply Mobile RX Voice Audio Enhancer in Rig Remote Console mode (ID 9)
-                    if (_activeOperateModeId.value == 9) {
+                    // 1b) Live Remote Voice TX path: Phone Mic 48k -> MobileVoiceAudioEnhancer TX -> Oboe TX (P0-07)
+                    if (remoteVoiceTxActive) {
+                        val txBuf = rx48k.copyOf(readCount)
+                        mobileAudioEnhancer.processTxBlock(txBuf, readCount, _mobileAudioDspConfig.value)
+                        audioEngine.writeTxSamples(txBuf, readCount)
+                    } else if (_activeOperateModeId.value == 9) {
+                        // Apply Mobile RX Voice Audio Enhancer in Rig Remote Console mode (ID 9)
                         mobileAudioEnhancer.processRxBlock(rx48k, readCount, _mobileAudioDspConfig.value)
                     }
                     // 2) Decimate 48 kHz -> 12 kHz and route live PCM to active digital mode!
@@ -687,6 +826,7 @@ class OmniShackController(private val appContext: Context) {
                         val slice12k = rx12k.copyOf(count12k)
                         when (_activeOperateModeId.value) {
                             0 -> ftDriver.onRxAudioSamples(slice12k, 12_000, audioEngine.lastRxTimestampNs())
+                            3 -> js8Controller.feedRxPcm12k(slice12k)
                             5 -> hfClassicSession.feedRxPcm12k(slice12k)
                             6 -> sstvController.feedRxPcm12k(slice12k)
                             7 -> packetController.feedRxPcm12k(slice12k)
@@ -721,8 +861,12 @@ class OmniShackController(private val appContext: Context) {
     }
 
     fun release() {
-        dspLoopJob?.cancel()
-        activeTxPcmJob?.cancel()
+        remoteVoiceTxActive = false
+        txAbortFlag = true
+        runBlocking {
+            activeTxPcmJob?.cancelAndJoin()
+            dspLoopJob?.cancelAndJoin()
+        }
         packetController.release()
         gnssBridge.stop()
         ftDriver.stop()

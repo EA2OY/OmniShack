@@ -13,8 +13,8 @@ android {
         applicationId = "org.ea2oy.omnishack"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.0.0-hmi"
+        versionCode = 11
+        versionName = "1.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,12 +97,15 @@ fun QslManagerScreen(
         }
 
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 QslTemplatePreset.entries.forEach { p ->
                     FilterChip(
                         selected = selectedPreset == p,
                         onClick = { selectedPreset = p },
-                        label = { Text(p.name.substringBefore('_'), fontSize = 10.sp) }
+                        label = { Text(p.name.substringBefore('_'), fontSize = 10.sp, maxLines = 1, softWrap = false) }
                     )
                 }
             }
@@ -113,7 +117,7 @@ fun QslManagerScreen(
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Compartir 140×90", fontSize = 11.sp)
+                    Text("PDF 140×90", fontSize = 11.sp, maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                     onClick = {
@@ -122,7 +126,7 @@ fun QslManagerScreen(
                     },
                     modifier = Modifier.weight(0.9f)
                 ) {
-                    Text("Imprimir", fontSize = 11.sp)
+                    Text("Imprimir", fontSize = 11.sp, maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                     onClick = {
@@ -131,7 +135,7 @@ fun QslManagerScreen(
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Imprimir A4 2×2", fontSize = 11.sp)
+                    Text("A4 2×2", fontSize = 11.sp, maxLines = 1, softWrap = false)
                 }
             }
             lastActionStatus?.let {
@@ -147,7 +151,10 @@ fun QslManagerScreen(
             ) {
                 Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Etiquetas A4 Europeas (${selectedLabelTemplate.name})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = radioColors.vfoPrimaryText)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         QslLabelAndThermalEngine.builtInEuropeanTemplates.take(4).forEach { tpl ->
                             FilterChip(
                                 selected = selectedLabelTemplate.id == tpl.id,
@@ -155,7 +162,7 @@ fun QslManagerScreen(
                                     selectedLabelTemplate = tpl
                                     startLabelIndex = startLabelIndex.coerceAtMost(tpl.labelsPerPage)
                                 },
-                                label = { Text(tpl.id.uppercase(), fontSize = 9.sp) }
+                                label = { Text(tpl.id.uppercase(), fontSize = 9.sp, maxLines = 1, softWrap = false) }
                             )
                         }
                     }
@@ -268,29 +275,36 @@ private fun QslCardPreviewCanvas(
         modifier = Modifier.fillMaxWidth().aspectRatio(140f / 90f)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val scale = size.width / 140f // Proportional to 140x90 mm card on ANY DPI/tablet!
+            titlePaint.textSize = (8.5f * scale).coerceIn(18f, 96f)
+            subPaint.textSize = (3.8f * scale).coerceIn(10f, 44f)
+            bodyPaint.textSize = (3.6f * scale).coerceIn(10f, 40f)
+            val padX = 5f * scale
+
             val headerH = size.height * 0.34f
             drawRect(headerBg, Offset.Zero, Size(size.width, headerH))
             val nc = drawContext.canvas.nativeCanvas
-            nc.drawText(spec.myCallsign, 24f, headerH * 0.56f, titlePaint)
-            nc.drawText("GRID ${spec.myGrid} · ${spec.myQth} · ${spec.preset.displayName}", 24f, headerH * 0.86f, subPaint)
+            nc.drawText(spec.myCallsign, padX, headerH * 0.56f, titlePaint)
+            nc.drawText("GRID ${spec.myGrid} · ${spec.myQth} · ${spec.preset.displayName}", padX, headerH * 0.86f, subPaint)
 
             // Confirming QSO table preview
             val q = sampleQso
-            val tableTop = headerH + 26f
-            nc.drawText("CONFIRMING QSO WITH: ${q?.call ?: "DX1DEMO"}", 24f, tableTop, bodyPaint)
+            val tableTop = headerH + 6.5f * scale
+            val lineStep = 6.2f * scale
+            nc.drawText("CONFIRMING QSO WITH: ${q?.call ?: "DX1DEMO"}", padX, tableTop, bodyPaint)
             nc.drawText(
                 "DATE: ${q?.qsoDate ?: "20261226"}  UTC: ${q?.timeOn ?: "1200Z"}  BAND: ${q?.band ?: "20m"}",
-                24f,
-                tableTop + 34f,
+                padX,
+                tableTop + lineStep,
                 bodyPaint
             )
             nc.drawText(
-                "MODE: ${q?.submode ?: q?.mode ?: "FT8"}  RST: ${q?.rstSent ?: "-08"}  RIG: ${spec.myRigAndAntenna.take(22)}",
-                24f,
-                tableTop + 68f,
+                "MODE: ${q?.submode ?: q?.mode ?: "FT8"}  RST: ${q?.rstSent ?: "-08"}  RIG: ${spec.myRigAndAntenna.take(20)}",
+                padX,
+                tableTop + lineStep * 2f,
                 bodyPaint
             )
-            nc.drawText(spec.footerNote, 24f, size.height - 22f, bodyPaint)
+            nc.drawText(spec.footerNote, padX, size.height - 4.5f * scale, bodyPaint)
 
             // Crisp Vector ZXing QR Code bottom-right
             val qrPx = size.height * 0.44f
@@ -344,7 +358,7 @@ private fun InteractiveLabelSheetPicker(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .height(24.dp)
+                            .height(36.dp)
                             .background(bg, RoundedCornerShape(4.dp))
                             .clickable { onPickStartSlot(slot) }
                     ) {

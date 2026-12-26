@@ -26,12 +26,16 @@ class MobileVoiceAudioEnhancer(
     private val sampleRateHz: Float = 48_000f
 ) {
     private var rxAgcGain = 1.0f
+    private var rxHpPrevIn = 0.0f
+    private var rxHpPrevOut = 0.0f
+    private var rxLpPrevOut = 0.0f
+
     private var txGateEnv = 0.0f
-    private var hpPrevIn = 0.0f
-    private var hpPrevOut = 0.0f
-    private var lpPrevOut = 0.0f
-    private var presPrevIn = 0.0f
-    private var presPrevOut = 0.0f
+    private var txHpPrevIn = 0.0f
+    private var txHpPrevOut = 0.0f
+    private var txLpPrevOut = 0.0f
+    private var txPresPrevIn = 0.0f
+    private var txPresPrevOut = 0.0f
 
     fun processRxBlock(samples: FloatArray, count: Int, cfg: MobileAudioDspConfig) {
         if (!cfg.rxEnhancerEnabled || count <= 0) return
@@ -46,11 +50,11 @@ class MobileVoiceAudioEnhancer(
         var sumSq = 0.0
         for (i in 0 until count) {
             val x = samples[i]
-            val hp = alphaHp * (hpPrevOut + x - hpPrevIn)
-            hpPrevIn = x
-            hpPrevOut = hp
-            val lp = lpPrevOut + alphaLp * (hp - lpPrevOut)
-            lpPrevOut = lp
+            val hp = alphaHp * (rxHpPrevOut + x - rxHpPrevIn)
+            rxHpPrevIn = x
+            rxHpPrevOut = hp
+            val lp = rxLpPrevOut + alphaLp * (hp - rxLpPrevOut)
+            rxLpPrevOut = lp
             samples[i] = lp
             sumSq += lp * lp
         }
@@ -86,18 +90,18 @@ class MobileVoiceAudioEnhancer(
                     x *= (txGateEnv / gateThreshold).coerceIn(0.05f, 1f)
                 }
             }
-            // 2) Vocal 200..2800 Hz Bandpass
-            val hp = alphaHp * (hpPrevOut + x - hpPrevIn)
-            hpPrevIn = x
-            hpPrevOut = hp
-            var y = lpPrevOut + alphaLp * (hp - lpPrevOut)
-            lpPrevOut = y
+            // 2) Vocal 200..2800 Hz Bandpass (isolated TX IIR state)
+            val hp = alphaHp * (txHpPrevOut + x - txHpPrevIn)
+            txHpPrevIn = x
+            txHpPrevOut = hp
+            var y = txLpPrevOut + alphaLp * (hp - txLpPrevOut)
+            txLpPrevOut = y
 
             // 3) +3 dB Vocal Presence Shelf (~2 kHz clarity for SSB/DX)
             if (cfg.txPresenceBoostEnabled) {
-                val hi = alphaPres * (presPrevOut + y - presPrevIn)
-                presPrevIn = y
-                presPrevOut = hi
+                val hi = alphaPres * (txPresPrevOut + y - txPresPrevIn)
+                txPresPrevIn = y
+                txPresPrevOut = hi
                 y += hi * 0.38f
             }
 

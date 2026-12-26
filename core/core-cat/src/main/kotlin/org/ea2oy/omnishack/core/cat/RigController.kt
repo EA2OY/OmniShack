@@ -1,5 +1,6 @@
 package org.ea2oy.omnishack.core.cat
 
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,6 +34,7 @@ class RigController(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) {
     private val busMutex = Mutex()
+    private val highPriorityPending = AtomicBoolean(false)
     private var transport: CatTransport? = null
     private var driver: RigProtocolDriver? = null
     private var activeProfile: RigProfile = BuiltInRigProfiles.SIMULATOR_VOX
@@ -210,47 +212,61 @@ class RigController(
     /**
      * Priority-0 PTT switch armed with an automatic software TOT watchdog.
      */
-    suspend fun setPtt(transmit: Boolean, overrideTotMs: Long? = null): Boolean = busMutex.withLock {
-        val t = transport
-        val d = driver
-        val ok = if (t != null && d != null && t.isOpen) {
-            applyPttHardware(d, t, transmit)
-        } else {
-            true
-        }
-
-        totJob?.cancel()
-        totJob = null
-
-        if (ok) {
-            _telemetry.update { it.copy(isTransmitting = transmit) }
-            if (transmit) {
-                val timeoutMs = overrideTotMs ?: (activeProfile.totTimeoutSec * 1000L)
-                totJob = scope.launch {
-                    delay(timeoutMs)
-                    abortTxEmergency("TOT Watchdog expirado (${timeoutMs / 1000}s) — PTT liberado por seguridad")
+    suspend fun setPtt(transmit: Boolean, overrideTotMs: Long? = null): Boolean {
+        highPriorityPending.set(true)
+        return try {
+            busMutex.withLock {
+                val t = transport
+                val d = driver
+                val ok = if (t != null && d != null && t.isOpen) {
+                    applyPttHardware(d, t, transmit)
+                } else {
+                    true
                 }
+
+                totJob?.cancel()
+                totJob = null
+
+                if (ok) {
+                    _telemetry.update { it.copy(isTransmitting = transmit) }
+                    if (transmit) {
+                        val timeoutMs = overrideTotMs ?: (activeProfile.totTimeoutSec * 1000L)
+                        totJob = scope.launch {
+                            delay(timeoutMs)
+                            abortTxEmergency("TOT Watchdog expirado (${timeoutMs / 1000}s) — PTT liberado por seguridad")
+                        }
+                    }
+                }
+                ok
             }
+        } finally {
+            highPriorityPending.set(false)
         }
-        ok
     }
 
     /**
      * Emergency PTT OFF (Volume-Down panic key, TOT expiry, USB detach, or UI STOP TX).
      */
-    suspend fun abortTxEmergency(reason: String? = null) = busMutex.withLock {
-        totJob?.cancel()
-        totJob = null
-        val t = transport
-        val d = driver
-        if (t != null && d != null && t.isOpen) {
-            try {
-                d.stopNativeVoiceMemory(t)
-                applyPttHardware(d, t, false)
-            } catch (_: Exception) {
+    suspend fun abortTxEmergency(reason: String? = null) {
+        highPriorityPending.set(true)
+        try {
+            busMutex.withLock {
+                totJob?.cancel()
+                totJob = null
+                val t = transport
+                val d = driver
+                if (t != null && d != null && t.isOpen) {
+                    try {
+                        d.stopNativeVoiceMemory(t)
+                        applyPttHardware(d, t, false)
+                    } catch (_: Exception) {
+                    }
+                }
+                _telemetry.update { it.copy(isTransmitting = false, lastError = reason ?: it.lastError) }
             }
+        } finally {
+            highPriorityPending.set(false)
         }
-        _telemetry.update { it.copy(isTransmitting = false, lastError = reason ?: it.lastError) }
     }
 
     suspend fun triggerNativeVoiceMemory(slot1To8: Int): Boolean = busMutex.withLock {
@@ -285,43 +301,76 @@ class RigController(
     private fun startPolling() {
         pollJob?.cancel()
         pollJob = scope.launch {
+            var pollTick = 0
             while (isActive) {
                 delay(400L)
-                busMutex.withLock {
-                    val t = transport
-                    val d = driver
-                    if (t != null && d != null && t.isOpen) {
-                        try {
-                            val f = d.readFrequencyHz(t)
-                            val m = d.readModulation(t)
-                            val meters = d.readMeters(t)
-                            _telemetry.update { cur ->
-                                val newFreq = f ?: cur.frequencyHz
-                                val newMod = m ?: cur.modulation
-                                cur.copy(
-                                    frequencyHz = newFreq,
-                                    modulation = newMod,
-                                    sMeterRaw = meters?.sMeterRaw ?: cur.sMeterRaw,
-                                    swrRaw = meters?.swrRaw ?: cur.swrRaw,
-                                    alcRaw = meters?.alcRaw ?: cur.alcRaw,
-                                    compRaw = meters?.compRaw ?: cur.compRaw,
-                                    vdVolts = meters?.vdVolts ?: cur.vdVolts,
-                                    idAmps = meters?.idAmps ?: cur.idAmps,
-                                    rfPowerPercent = meters?.let { (it.rfPowerRaw * 100) / 255 } ?: cur.rfPowerPercent,
-                                    bandWarning = computeBandWarning(newFreq, newMod)
-                                )
-                            }
-                        } catch (e: Exception) {
-                            _telemetry.update { it.copy(lastError = "CAT polling: ${e.message}") }
+                if (highPriorityPending.get()) continue
+
+                // Acquire busMutex PER individual transaction so PTT / Emergency STOP TX never starves!
+                var newFreq: Long? = null
+                var newMod: RigModulation? = null
+                var meters: RigMeters? = null
+
+                try {
+                    busMutex.withLock {
+                        val t = transport; val d = driver
+                        if (t != null && d != null && t.isOpen) {
+                            newFreq = d.readFrequencyHz(t)
                         }
                     }
+                    if (highPriorityPending.get()) continue
+
+                    if (pollTick % 2 == 0) {
+                        busMutex.withLock {
+                            val t = transport; val d = driver
+                            if (t != null && d != null && t.isOpen) {
+                                newMod = d.readModulation(t)
+                            }
+                        }
+                    }
+                    if (highPriorityPending.get()) continue
+
+                    val shouldReadMeters = _telemetry.value.isTransmitting || (pollTick % 2 == 0)
+                    if (shouldReadMeters) {
+                        busMutex.withLock {
+                            val t = transport; val d = driver
+                            if (t != null && d != null && t.isOpen) {
+                                meters = d.readMeters(t)
+                            }
+                        }
+                    }
+
+                    if (newFreq != null || newMod != null || meters != null) {
+                        _telemetry.update { cur ->
+                            val f = newFreq ?: cur.frequencyHz
+                            val m = newMod ?: cur.modulation
+                            cur.copy(
+                                frequencyHz = f,
+                                modulation = m,
+                                sMeterRaw = meters?.sMeterRaw ?: cur.sMeterRaw,
+                                swrRaw = meters?.swrRaw ?: cur.swrRaw,
+                                alcRaw = meters?.alcRaw ?: cur.alcRaw,
+                                compRaw = meters?.compRaw ?: cur.compRaw,
+                                vdVolts = meters?.vdVolts ?: cur.vdVolts,
+                                idAmps = meters?.idAmps ?: cur.idAmps,
+                                rfPowerPercent = meters?.let { (it.rfPowerRaw * 100) / 255 } ?: cur.rfPowerPercent,
+                                bandWarning = computeBandWarning(f, m)
+                            )
+                        }
+                    }
+                } catch (e: Exception) {
+                    _telemetry.update { it.copy(lastError = "CAT polling: ${e.message}") }
                 }
+                pollTick++
             }
         }
     }
 
     private fun createDriver(profile: RigProfile): RigProtocolDriver = when (profile.protocolFamily) {
-        RigProtocolFamily.ICOM_CIV -> IcomCivDriver(profile)
+        RigProtocolFamily.ICOM_CIV -> IcomCivDriver(
+            profile = profile,
+            onScopeFramePayload = { payload -> rfScopeProcessor.ingestCiv0x27Payload(payload) }
+        )
         RigProtocolFamily.YAESU_FT817_5BYTE -> YaesuFt817Driver(profile)
         RigProtocolFamily.YAESU_ASCII, RigProtocolFamily.KENWOOD_ASCII -> YaesuKenwoodAsciiDriver(profile)
         RigProtocolFamily.JSON_DECLARATIVE -> JsonDeclarativeRigDriver(profile)

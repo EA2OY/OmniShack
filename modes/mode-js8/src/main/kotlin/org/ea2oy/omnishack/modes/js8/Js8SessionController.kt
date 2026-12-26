@@ -65,6 +65,50 @@ class Js8SessionController {
     private val _state = MutableStateFlow(Js8State())
     val state: StateFlow<Js8State> = _state.asStateFlow()
 
+    private val rxLock = Any()
+    private var rxAccum = FloatArray(12_000 * 16)
+    private var rxFill = 0
+
+    fun setRxFreqHz(freqHz: Float) {
+        _state.update { it.copy(rxFreqHz = freqHz.coerceIn(200f, 3000f)) }
+    }
+
+    /**
+     * Feeds live 12 kHz Oboe RX PCM into the JS8 8-FSK Costas-verified demodulator window (P0-01).
+     */
+    fun feedRxPcm12k(samples12k: FloatArray) {
+        if (samples12k.isEmpty()) return
+        val cur = _state.value
+        val nSps = (cur.speed.symbolDurationSec * 12_000.0).roundToInt().coerceAtLeast(1)
+        val needed = Js8ProtocolCodec.TOTAL_SYMBOLS * nSps
+        var snapshot: FloatArray? = null
+        synchronized(rxLock) {
+            if (rxAccum.size < needed) {
+                rxAccum = FloatArray(needed)
+                rxFill = 0
+            }
+            val space = needed - rxFill
+            val copy = minOf(samples12k.size, space)
+            if (copy > 0) {
+                System.arraycopy(samples12k, 0, rxAccum, rxFill, copy)
+                rxFill += copy
+            }
+            if (rxFill >= needed) {
+                snapshot = rxAccum.copyOf(needed)
+                rxFill = 0
+            }
+        }
+        snapshot?.let { buf ->
+            val decoded = Js8ProtocolCodec.decodePcm12k(buf, cur.speed, cur.rxFreqHz)
+            if (decoded != null) {
+                val (text, snrDb) = decoded
+                if (text.isNotBlank()) {
+                    onFrameDecoded(text, snrDb, cur.rxFreqHz, System.currentTimeMillis())
+                }
+            }
+        }
+    }
+
     fun updateStation(callsign: String, grid: String) {
         _state.update { it.copy(myCallsign = callsign.trim().uppercase(), myGrid = grid.trim().uppercase()) }
     }

@@ -10,10 +10,13 @@ import org.ea2oy.omnishack.core.model.RigProfile
  */
 class IcomCivDriver(
     override val profile: RigProfile,
-    private val controllerAddress: Int = 0xE0
+    private val controllerAddress: Int = 0xE0,
+    private val onScopeFramePayload: ((ByteArray) -> Unit)? = null
 ) : RigProtocolDriver {
 
     private val rigAddr: Int = profile.civAddress and 0xFF
+    @Volatile
+    private var lastModeByte: Byte = 0x01 // Default USB
 
     override fun readFrequencyHz(transport: CatTransport): Long? {
         val reply = transact(transport, byteArrayOf(0x03)) ?: return null
@@ -34,13 +37,14 @@ class IcomCivDriver(
         val modeReply = transact(transport, byteArrayOf(0x04)) ?: return null
         if (modeReply.size < 2 || (modeReply[0].toInt() and 0xFF) != 0x04) return null
         val modeByte = modeReply[1].toInt() and 0xFF
+        lastModeByte = modeByte.toByte()
 
         val dataReply = transact(transport, byteArrayOf(0x1A, 0x06))
         val isDataOn = dataReply != null &&
             dataReply.size >= 3 &&
             (dataReply[0].toInt() and 0xFF) == 0x1A &&
             (dataReply[1].toInt() and 0xFF) == 0x06 &&
-            (dataReply[2].toInt() and 0xFF) == 0x01
+            (dataReply[2].toInt() and 0xFF) != 0x00
 
         return when (modeByte) {
             0x00 -> if (isDataOn) RigModulation.LSB_DATA else RigModulation.LSB
@@ -68,6 +72,7 @@ class IcomCivDriver(
             RigModulation.CW_R -> 0x07 to false
             RigModulation.UNKNOWN -> return false
         }
+        lastModeByte = modeByte.toByte()
         val modeOk = isAck(transact(transport, byteArrayOf(0x06, modeByte.toByte(), 0x01)))
         if (!modeOk) return false
         // Set DATA mode explicitly via CI-V 0x1A 0x06 (filter 0x01 when ON, 0x00 when OFF)
@@ -108,7 +113,10 @@ class IcomCivDriver(
             is RigControlCommand.SetRfGain -> level0x14(0x02, command.percent0To100)
             is RigControlCommand.SetMicGain -> level0x14(0x0B, command.percent0To100)
             is RigControlCommand.SetPreamp -> byteArrayOf(0x16, 0x02, command.level0To2.coerceIn(0, 2).toByte())
-            is RigControlCommand.SetAttenuator -> byteArrayOf(0x11, if (command.enabled) 0x20 else 0x00)
+            is RigControlCommand.SetAttenuator -> {
+                val attVal: Byte = if (!command.enabled) 0x00 else if (rigAddr == 0x88) 0x12 else 0x20
+                byteArrayOf(0x11, attVal)
+            }
             is RigControlCommand.SetIpPlus -> byteArrayOf(0x16, 0x65, if (command.enabled) 0x01 else 0x00)
             is RigControlCommand.SetAgc -> byteArrayOf(
                 0x16, 0x12,
@@ -129,7 +137,7 @@ class IcomCivDriver(
             is RigControlCommand.SetSplit -> byteArrayOf(0x0F, if (command.enabled) 0x01 else 0x00)
             is RigControlCommand.SwapVfoAb -> byteArrayOf(0x07, 0xB0.toByte())
             is RigControlCommand.StartAtuTune -> byteArrayOf(0x1C, 0x01, 0x02)
-            is RigControlCommand.SetFilter -> byteArrayOf(0x1A, 0x03) // Filter selection read/ack
+            is RigControlCommand.SetFilter -> byteArrayOf(0x06, lastModeByte, command.filterIndex1To3.coerceIn(1, 3).toByte())
             is RigControlCommand.SetScopeOutput -> {
                 // Enable scope display + wave data output on CI-V (0x27 0x10 0x01 + 0x27 0x11 0x01)
                 transact(transport, byteArrayOf(0x27, 0x10, if (command.enabled) 0x01 else 0x00))
@@ -182,21 +190,34 @@ class IcomCivDriver(
     }
 
     private fun transact(transport: CatTransport, payload: ByteArray): ByteArray? {
+        val expectedCmd = if (payload.isNotEmpty()) (payload[0].toInt() and 0xFF) else -1
         val frame = buildCivFrame(rigAddr, controllerAddress, payload)
         transport.flushInput()
         transport.write(frame, 250)
 
-        val collected = ArrayList<Byte>(64)
+        val collected = ArrayList<Byte>(256)
         val deadline = System.currentTimeMillis() + 350L
         while (System.currentTimeMillis() < deadline) {
-            val chunk = transport.read(128, 80)
+            val chunk = transport.read(256, 70)
             if (chunk.isNotEmpty()) {
                 for (b in chunk) collected.add(b)
-                val parsed = extractRigReplyPayload(collected.toByteArray(), rigAddr, controllerAddress)
+                val parsed = extractRigReplyPayload(
+                    raw = collected.toByteArray(),
+                    rigAddr = rigAddr,
+                    controllerAddr = controllerAddress,
+                    expectedCmdByte = expectedCmd,
+                    onScopeFrame = onScopeFramePayload
+                )
                 if (parsed != null) return parsed
             }
         }
-        return extractRigReplyPayload(collected.toByteArray(), rigAddr, controllerAddress)
+        return extractRigReplyPayload(
+            raw = collected.toByteArray(),
+            rigAddr = rigAddr,
+            controllerAddr = controllerAddress,
+            expectedCmdByte = expectedCmd,
+            onScopeFrame = onScopeFramePayload
+        )
     }
 
     private fun isAck(reply: ByteArray?): Boolean =
@@ -216,9 +237,16 @@ class IcomCivDriver(
 
         /**
          * Extracts the first valid reply frame from `rigAddr -> controllerAddr`, automatically skipping
-         * CI-V USB Echo Back frames (`controllerAddr -> rigAddr`).
+         * CI-V USB Echo Back frames (`controllerAddr -> rigAddr`) and unsolicited `0x27 0x00` RF Scope bursts
+         * (which are dispatched to [onScopeFrame] without breaking PTT/CAT ACKs!).
          */
-        fun extractRigReplyPayload(raw: ByteArray, rigAddr: Int, controllerAddr: Int): ByteArray? {
+        fun extractRigReplyPayload(
+            raw: ByteArray,
+            rigAddr: Int,
+            controllerAddr: Int,
+            expectedCmdByte: Int = -1,
+            onScopeFrame: ((ByteArray) -> Unit)? = null
+        ): ByteArray? {
             var i = 0
             while (i + 4 < raw.size) {
                 if ((raw[i].toInt() and 0xFF) == 0xFE && (raw[i + 1].toInt() and 0xFF) == 0xFE) {
@@ -229,8 +257,22 @@ class IcomCivDriver(
                         end++
                     }
                     if (end < raw.size && (raw[end].toInt() and 0xFF) == 0xFD) {
-                        if (to == controllerAddr && from == rigAddr) {
-                            return raw.copyOfRange(i + 4, end)
+                        if ((to == controllerAddr || to == 0x00) && from == rigAddr) {
+                            val payload = raw.copyOfRange(i + 4, end)
+                            val isUnsolicitedScope = payload.size >= 2 &&
+                                (payload[0].toInt() and 0xFF) == 0x27 &&
+                                (payload[1].toInt() and 0xFF) == 0x00
+                            if (isUnsolicitedScope && expectedCmdByte != 0x27) {
+                                onScopeFrame?.invoke(payload)
+                                i = end + 1
+                                continue
+                            }
+                            if (to == controllerAddr && payload.isNotEmpty()) {
+                                val cmd0 = payload[0].toInt() and 0xFF
+                                if (expectedCmdByte < 0 || cmd0 == expectedCmdByte || cmd0 == 0xFB || cmd0 == 0xFA) {
+                                    return payload
+                                }
+                            }
                         }
                         i = end + 1
                         continue

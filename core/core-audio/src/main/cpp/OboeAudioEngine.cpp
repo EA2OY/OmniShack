@@ -247,6 +247,7 @@ public:
                     ->setSharingMode(sharing)
                     ->setFormat(oboe::AudioFormat::Float)
                     ->setSampleRate(sampleRateHz > 0 ? sampleRateHz : kDefaultSampleRate)
+                    ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
                     ->setChannelCount(oboe::ChannelCount::Stereo)
                     ->setInputPreset(preset)
                     ->setDataCallback(&rxCallback_);
@@ -305,6 +306,7 @@ public:
                 ->setSharingMode(sharing)
                 ->setFormat(oboe::AudioFormat::Float)
                 ->setSampleRate(sampleRateHz > 0 ? sampleRateHz : kDefaultSampleRate)
+                ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
                 ->setChannelCount(oboe::ChannelCount::Stereo)
                 ->setUsage(oboe::Usage::Media)
                 ->setContentType(oboe::ContentType::Sonification)
@@ -364,13 +366,17 @@ public:
 
     size_t readRx(float* out, size_t maxCount) { return rxRing_.read(out, maxCount); }
     size_t writeTx(const float* in, size_t count) { return txRing_.write(in, count); }
+    size_t getTxBufferedFrames() const { return txRing_.availableToRead(); }
 
     float getRxRmsDbfs() const { return rxRmsDbfs_.load(std::memory_order_relaxed); }
     float getRxPeakDbfs() const { return rxPeakDbfs_.load(std::memory_order_relaxed); }
     bool isRxClipping() const { return rxClipping_.load(std::memory_order_relaxed); }
     float getTxRmsDbfs() const { return txRmsDbfs_.load(std::memory_order_relaxed); }
     int64_t getLastRxTimestampNs() const { return lastRxTimestampNs_.load(std::memory_order_relaxed); }
-    std::string getActivePresetName() const { return activeInputPresetName_; }
+    std::string getActivePresetName() const {
+        std::lock_guard<std::mutex> lock(streamMutex_);
+        return activeInputPresetName_;
+    }
 
     int32_t getRxXRunCount() {
         std::lock_guard<std::mutex> lock(streamMutex_);
@@ -414,7 +420,7 @@ private:
         }
     }
 
-    std::mutex streamMutex_;
+    mutable std::mutex streamMutex_;
     std::shared_ptr<oboe::AudioStream> rxStream_;
     std::shared_ptr<oboe::AudioStream> txStream_;
     RxCallback rxCallback_;
@@ -510,7 +516,18 @@ Java_org_ea2oy_omnishack_core_audio_NativeOboeBridge_nativeReadRx(
 ) {
     auto* eng = reinterpret_cast<OmniOboeEngine*>(handle);
     if (!eng || !outArray || maxCount <= 0) return 0;
-    std::vector<float> tmp(static_cast<size_t>(maxCount));
+    const jsize arrLen = env->GetArrayLength(outArray);
+    const jint safeMax = std::min<jint>(maxCount, arrLen);
+    if (safeMax <= 0) return 0;
+    if (safeMax <= 4096) {
+        float stackBuf[4096];
+        const size_t got = eng->readRx(stackBuf, static_cast<size_t>(safeMax));
+        if (got > 0) {
+            env->SetFloatArrayRegion(outArray, 0, static_cast<jsize>(got), stackBuf);
+        }
+        return static_cast<jint>(got);
+    }
+    std::vector<float> tmp(static_cast<size_t>(safeMax));
     const size_t got = eng->readRx(tmp.data(), tmp.size());
     if (got > 0) {
         env->SetFloatArrayRegion(outArray, 0, static_cast<jsize>(got), tmp.data());
@@ -524,9 +541,25 @@ Java_org_ea2oy_omnishack_core_audio_NativeOboeBridge_nativeWriteTx(
 ) {
     auto* eng = reinterpret_cast<OmniOboeEngine*>(handle);
     if (!eng || !inArray || count <= 0) return 0;
-    std::vector<float> tmp(static_cast<size_t>(count));
-    env->GetFloatArrayRegion(inArray, 0, count, tmp.data());
+    const jsize arrLen = env->GetArrayLength(inArray);
+    const jint safeCount = std::min<jint>(count, arrLen);
+    if (safeCount <= 0) return 0;
+    if (safeCount <= 4096) {
+        float stackBuf[4096];
+        env->GetFloatArrayRegion(inArray, 0, safeCount, stackBuf);
+        return static_cast<jint>(eng->writeTx(stackBuf, static_cast<size_t>(safeCount)));
+    }
+    std::vector<float> tmp(static_cast<size_t>(safeCount));
+    env->GetFloatArrayRegion(inArray, 0, safeCount, tmp.data());
     return static_cast<jint>(eng->writeTx(tmp.data(), tmp.size()));
+}
+
+JNIEXPORT jint JNICALL
+Java_org_ea2oy_omnishack_core_audio_NativeOboeBridge_nativeGetTxBufferedFrames(
+    JNIEnv*, jobject, jlong handle
+) {
+    auto* eng = reinterpret_cast<OmniOboeEngine*>(handle);
+    return eng ? static_cast<jint>(eng->getTxBufferedFrames()) : 0;
 }
 
 JNIEXPORT jfloatArray JNICALL

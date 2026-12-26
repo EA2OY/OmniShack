@@ -44,7 +44,12 @@ class FtModemDriver(
     private val clock: VirtualPrecisionClock,
     private val qsoDraftBus: QsoDraftBus,
     private val ctyDb: CtyDatDatabase? = null,
-    private val dialFreqProvider: () -> Long = { 14_074_000L }
+    private val dialFreqProvider: () -> Long = { 14_074_000L },
+    private val onTransmitSlotPcm12k: ((FloatArray, String) -> Unit)? = null,
+    private val ft2Modulate12k: ((ByteArray, Float) -> FloatArray)? = null,
+    private val ft2Demodulate12k: ((FloatArray, Float) -> ByteArray)? = null,
+    private val workedCallsignsProvider: () -> Set<String> = { emptySet() },
+    private val workedDxccProvider: () -> Set<String> = { emptySet() }
 ) : ModemSessionDriver<FtModeState> {
 
     override val modeId: ModeId get() = _state.value.activeMode
@@ -145,14 +150,28 @@ class FtModemDriver(
         }
 
         if (lastSlotIndex != -1L && slotIdx != lastSlotIndex) {
-            // Cycle boundary reached -> decode accumulated RX audio
+            // 1) Cycle boundary reached -> decode accumulated RX audio
+            val minSamples = if (cur.activeMode == ModeId.FT2) 12_000 * 2 else 12_000 * 4
             if (cur.simulatorMode) {
                 injectSimulatedCycle(utcNow)
-            } else if (rxWritePos >= 12_000 * 4) {
+            } else if (rxWritePos >= minSamples) {
                 val snapshot = rxSlotBuffer.copyOf(rxWritePos)
                 decodeAudio12k(snapshot, utcNow)
             }
             rxWritePos = 0
+
+            // 2) Synchronous Slot TX Scheduler (P0-01): fire real RF TX on assigned Even/Odd boundary!
+            val updated = _state.value
+            val isEvenSlot = (slotIdx % 2L) == 0L
+            val isMyTxSlot = (updated.txEvenSlot == isEvenSlot) || updated.activeMode == ModeId.WSPR
+            if (updated.txEnabled && !updated.simulatorMode && isMyTxSlot && updated.pendingTxMessage.isNotBlank()) {
+                val wave = prepareTxWaveformForCurrentMessage()
+                if (wave != null && wave.isNotEmpty()) {
+                    onTransmitSlotPcm12k?.invoke(wave, "${updated.activeMode.displayName} TX: ${updated.pendingTxMessage}")
+                }
+            } else if (updated.isCurrentlyTransmittingSlot) {
+                _state.update { it.copy(isCurrentlyTransmittingSlot = false) }
+            }
         }
         lastSlotIndex = slotIdx
     }
@@ -175,12 +194,21 @@ class FtModemDriver(
     fun prepareTxWaveformForCurrentMessage(): FloatArray? {
         val cur = _state.value
         if (!cur.txEnabled || cur.pendingTxMessage.isBlank()) return null
-        val wave = if (cur.activeMode == ModeId.WSPR) {
-            val symbols = WsprCodec.encodeSymbols(WsprMessage(cur.myCallsign, cur.myGrid.take(4), 30))
-            WsprCodec.synthesizePcm12k(symbols, cur.txFreqHz)
-        } else {
-            val isFt4 = cur.activeMode == ModeId.FT4 || cur.activeMode == ModeId.FT2
-            nativeBridge.nativeEncodeMessage(cur.pendingTxMessage, isFt4, cur.txFreqHz, 12_000)
+        val wave = when (cur.activeMode) {
+            ModeId.WSPR -> {
+                val symbols = WsprCodec.encodeSymbols(WsprMessage(cur.myCallsign, cur.myGrid.take(4), 30))
+                WsprCodec.synthesizePcm12k(symbols, cur.txFreqHz)
+            }
+            ModeId.FT2 -> {
+                val enc = ft2Modulate12k
+                if (enc != null) {
+                    enc(cur.pendingTxMessage.take(13).toByteArray(Charsets.US_ASCII), cur.txFreqHz)
+                } else {
+                    nativeBridge.nativeEncodeMessage(cur.pendingTxMessage, true, cur.txFreqHz, 12_000)
+                }
+            }
+            ModeId.FT4 -> nativeBridge.nativeEncodeMessage(cur.pendingTxMessage, true, cur.txFreqHz, 12_000)
+            else -> nativeBridge.nativeEncodeMessage(cur.pendingTxMessage, false, cur.txFreqHz, 12_000)
         }
         txWaveBuffer = wave
         txReadPos = 0
@@ -191,14 +219,43 @@ class FtModemDriver(
     }
 
     /**
-     * Runs native C++ ft8_lib decoding on a 12 kHz buffer (also usable directly from Simulator / WAV test).
+     * Runs native C++ ft8_lib / FT2 decoding on a 12 kHz buffer (also usable directly from Simulator / WAV test).
      */
     fun decodeAudio12k(audio12k: FloatArray, utcMillis: Long): List<FtDecodedMessage> {
         val cur = _state.value
-        val isFt4 = cur.activeMode == ModeId.FT4
-        val rawHits = nativeBridge.nativeDecodeBuffer12k(audio12k, isFt4, cur.deepDecodeEnabled).orEmpty()
         val timeFmt = SimpleDateFormat("HHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         val label = timeFmt.format(Date(utcMillis))
+
+        if (cur.activeMode == ModeId.FT2) {
+            val dec = ft2Demodulate12k
+            if (dec != null) {
+                val bytes = dec(audio12k, cur.rxFreqHz)
+                val txt = bytes.toString(Charsets.US_ASCII).trim()
+                if (txt.isNotBlank()) {
+                    val msg = enrichMessage(
+                        FtAutoSequencer.parseDecodedLine(
+                            id = UUID.randomUUID().toString(),
+                            utcLabel = label,
+                            snrDb = -8,
+                            dtSec = 0.0f,
+                            freqHz = cur.rxFreqHz,
+                            rawText = txt,
+                            myCallsign = cur.myCallsign
+                        ),
+                        cur.myGrid
+                    )
+                    applyDecodedBatch(listOf(msg), utcMillis)
+                    return listOf(msg)
+                }
+                return emptyList()
+            }
+        }
+        if (cur.activeMode == ModeId.WSPR) {
+            return emptyList()
+        }
+
+        val isFt4 = cur.activeMode == ModeId.FT4
+        val rawHits = nativeBridge.nativeDecodeBuffer12k(audio12k, isFt4, cur.deepDecodeEnabled).orEmpty()
 
         val parsed = rawHits.mapNotNull { line ->
             val parts = line.split('|', limit = 4)
@@ -364,14 +421,20 @@ class FtModemDriver(
     }
 
     private fun enrichMessage(msg: FtDecodedMessage, myGrid: String): FtDecodedMessage {
-        val call = msg.callerCallsign
+        val call = msg.callerCallsign?.uppercase()
         val entity = if (call != null) ctyDb?.lookup(call) else null
         val path = if (!msg.gridOrReport.isNullOrBlank() && FtAutoSequencer.isGridSquare(msg.gridOrReport)) {
             MaidenheadGrid.calculatePathBetweenGrids(myGrid, msg.gridOrReport)
         } else null
+        val workedCalls = workedCallsignsProvider()
+        val workedDxcc = workedDxccProvider()
+        val isB4 = call != null && workedCalls.contains(call)
+        val isNewEntity = entity != null && workedDxcc.isNotEmpty() && !workedDxcc.contains(entity.name.uppercase())
 
         return msg.copy(
             dxccName = entity?.name,
+            isNewDxcc = isNewEntity,
+            isWorkedBefore = isB4,
             distanceKm = path?.distanceKm?.roundToInt(),
             azimuthDeg = path?.shortPathAzimuthDeg?.roundToInt()
         )

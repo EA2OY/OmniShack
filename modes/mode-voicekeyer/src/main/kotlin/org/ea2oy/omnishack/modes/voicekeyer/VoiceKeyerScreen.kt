@@ -75,7 +75,11 @@ fun VoiceKeyerScreen(
 ) {
     val radioColors = LocalOmniRadioColors.current
     val view = LocalView.current
-    val columns = if (widthSizeClass == WindowWidthSizeClass.Expanded) 4 else 2
+    val columns = when (widthSizeClass) {
+        WindowWidthSizeClass.Expanded -> 4
+        WindowWidthSizeClass.Medium -> 3
+        else -> 2
+    }
     var editRecordMode by remember { mutableStateOf(false) }
 
     Column(

@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -35,17 +36,26 @@ class RadioForegroundService : LifecycleService() {
 
         fun start(context: Context) {
             val intent = Intent(context, RadioForegroundService::class.java).setAction(ACTION_START)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (_: Exception) {
+                // Ignore ForegroundServiceStartNotAllowedException when app starts from background
             }
         }
 
         fun stop(context: Context) {
-            context.startService(Intent(context, RadioForegroundService::class.java).setAction(ACTION_STOP))
+            try {
+                context.stopService(Intent(context, RadioForegroundService::class.java))
+            } catch (_: Exception) {
+            }
         }
     }
+
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -60,33 +70,42 @@ class RadioForegroundService : LifecycleService() {
             }
             ACTION_STOP -> {
                 onEmergencyStopTxCallback?.invoke()
+                releaseWakeLock()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
             else -> {
+                acquireWakeLock()
                 val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    if (hasMic) {
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                    } else {
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                    }
+                    var t = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    if (hasMic) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    t
                 } else {
                     0
                 }
                 val status = if (hasMic) {
-                    "OmniShack activo · Audio/CAT protegidos contra Doze"
+                    "OmniShack activo · Audio/CAT y reloj FT8 protegidos contra Doze"
                 } else {
                     "OmniShack activo · En espera de permiso de audio"
                 }
                 try {
                     ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(status), fgsType)
-                } catch (_: SecurityException) {
-                    stopSelf()
+                } catch (_: Exception) {
+                    // Fallback to pure MEDIA_PLAYBACK on Android 14-17 if MICROPHONE FGS is restricted
+                    try {
+                        val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                        } else 0
+                        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(status), fallbackType)
+                    } catch (_: Exception) {
+                        releaseWakeLock()
+                        stopSelf()
+                    }
                 }
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent): IBinder? {
@@ -96,7 +115,30 @@ class RadioForegroundService : LifecycleService() {
 
     override fun onDestroy() {
         onEmergencyStopTxCallback?.invoke()
+        releaseWakeLock()
         super.onDestroy()
+    }
+
+    private fun acquireWakeLock() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val wl = wakeLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OmniShack:RadioSession").also {
+                it.setReferenceCounted(false)
+                wakeLock = it
+            }
+            if (!wl.isHeld) {
+                wl.acquire(8L * 60L * 60L * 1000L) // Up to 8h portable operating session
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            wakeLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) {
+        }
+        wakeLock = null
     }
 
     private fun ensureChannel() {

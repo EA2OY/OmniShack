@@ -91,8 +91,9 @@ fun RigRemoteConsoleScreen(
 
     var bridgeUdpListening by remember { mutableStateOf(false) }
     var bridgeUdpPort by remember { mutableIntStateOf(50010) }
-    var latestScopeFrame by remember { mutableStateOf<RfScopeFrame?>(null) }
-    var wfTick by remember { mutableLongStateOf(0L) }
+    val latestScopeRef = remember { java.util.concurrent.atomic.AtomicReference<RfScopeFrame?>(null) }
+    val wfTickState = remember { mutableLongStateOf(0L) }
+    val wfLock = remember { Any() }
 
     // 512x128 silky HD RF Wideband Waterfall buffer
     val rfWfWidth = 512
@@ -102,17 +103,19 @@ fun RigRemoteConsoleScreen(
     val rfWfRow = remember { IntArray(rfWfWidth) }
 
     fun pushScopeRow(frame: RfScopeFrame) {
-        System.arraycopy(rfWfPixels, 0, rfWfPixels, rfWfWidth, rfWfWidth * (rfWfHeight - 1))
-        val bins = frame.superResBins
-        for (x in 0 until rfWfWidth) {
-            val srcIdx = ((x.toLong() * bins.size) / rfWfWidth).toInt().coerceIn(0, bins.lastIndex)
-            val v = bins[srcIdx].coerceIn(0f, 1f)
-            rfWfRow[x] = mapScopeColor(v, themeMode)
+        synchronized(wfLock) {
+            System.arraycopy(rfWfPixels, 0, rfWfPixels, rfWfWidth, rfWfWidth * (rfWfHeight - 1))
+            val bins = frame.superResBins
+            for (x in 0 until rfWfWidth) {
+                val srcIdx = ((x.toLong() * bins.size) / rfWfWidth).toInt().coerceIn(0, bins.lastIndex)
+                val v = bins[srcIdx].coerceIn(0f, 1f)
+                rfWfRow[x] = mapScopeColor(v, themeMode)
+            }
+            System.arraycopy(rfWfRow, 0, rfWfPixels, 0, rfWfWidth)
+            rfWfBitmap.setPixels(rfWfPixels, 0, rfWfWidth, 0, 0, rfWfWidth, rfWfHeight)
+            latestScopeRef.set(frame)
         }
-        System.arraycopy(rfWfRow, 0, rfWfPixels, 0, rfWfWidth)
-        rfWfBitmap.setPixels(rfWfPixels, 0, rfWfWidth, 0, 0, rfWfWidth, rfWfHeight)
-        latestScopeFrame = frame
-        wfTick++
+        wfTickState.longValue++
     }
 
     // Optional live UDP receiver for `bridge-server/omnishack_rig_bridge.py` (IC-7300 MK1 / IC-7100 over Wi-Fi/LAN!)
@@ -181,27 +184,31 @@ fun RigRemoteConsoleScreen(
             }
         }
 
-        // 1) SUPER-RESOLUTION WIDEBAND RF SPECTRUM + WATERFALL (Catmull-Rom 1024 cols, Touch-to-Tune!)
+        // 1) SUPER-RESOLUTION WIDEBAND RF SPECTRUM + WATERFALL (Zero-recomposition Canvas draw phase!)
         Surface(
             color = radioColors.surfacePanel,
             shape = RoundedCornerShape(10.dp),
             border = BorderStroke(1.dp, radioColors.vfoAccentCyan.copy(alpha = 0.65f)),
             modifier = Modifier.fillMaxWidth().height(215.dp)
         ) {
-            val scopeFrame = latestScopeFrame
-            val labelPaint = remember(radioColors.vfoPrimaryText) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val scopeTextPx = with(density) { 10.sp.toPx() }
+            val labelPaint = remember(radioColors.vfoPrimaryText, scopeTextPx) {
                 android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                     color = radioColors.vfoPrimaryText.copy(alpha = 0.85f).toArgb()
-                    textSize = 22f
+                    textSize = scopeTextPx
                     typeface = android.graphics.Typeface.MONOSPACE
                 }
             }
+            val fillPath = remember { Path() }
+            val linePath = remember { Path() }
+            val peakPath = remember { Path() }
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(scopeFrame) {
+                    .pointerInput(Unit) {
                         detectTapGestures { offset ->
-                            val f = scopeFrame ?: return@detectTapGestures
+                            val f = latestScopeRef.get() ?: return@detectTapGestures
                             val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                             val targetHz = f.startFreqHz + ((f.endFreqHz - f.startFreqHz) * frac).toLong()
                             val snappedHz = (targetHz / 100L) * 100L
@@ -211,7 +218,8 @@ fun RigRemoteConsoleScreen(
                     }
             ) {
                 @Suppress("UNUSED_VARIABLE")
-                val t = wfTick
+                val t = wfTickState.longValue
+                val scopeFrame = latestScopeRef.get()
                 val rulerH = 20.dp.toPx()
                 val panH = (size.height - rulerH) * 0.42f
                 val wfTop = panH + rulerH
@@ -221,9 +229,8 @@ fun RigRemoteConsoleScreen(
                 val bins = scopeFrame?.superResBins
                 val peaks = scopeFrame?.peakHoldBins
                 if (bins != null && bins.size >= 2) {
-                    val fillPath = Path().apply { moveTo(0f, panH) }
-                    val linePath = Path()
-                    val peakPath = Path()
+                    fillPath.reset(); linePath.reset(); peakPath.reset()
+                    fillPath.moveTo(0f, panH)
                     val stepX = size.width / (bins.size - 1)
                     for (i in bins.indices) {
                         val x = i * stepX
@@ -268,18 +275,20 @@ fun RigRemoteConsoleScreen(
                     drawLine(radioColors.txActiveRed, Offset(vx, 0f), Offset(vx, size.height), 2.5f)
                 }
 
-                // 128-row Super-Res HD Waterfall
-                drawImage(
-                    image = rfWfBitmap.asImageBitmap(),
-                    dstOffset = IntOffset(0, wfTop.roundToInt()),
-                    dstSize = IntSize(size.width.roundToInt(), wfH.roundToInt())
-                )
+                // 128-row Super-Res HD Waterfall (synchronized with UDP/sim writer)
+                synchronized(wfLock) {
+                    drawImage(
+                        image = rfWfBitmap.asImageBitmap(),
+                        dstOffset = IntOffset(0, wfTop.roundToInt()),
+                        dstSize = IntSize(size.width.roundToInt(), wfH.roundToInt())
+                    )
+                }
 
                 // Header telemetry overlay
                 scopeFrame?.let { sf ->
                     drawContext.canvas.nativeCanvas.drawText(
                         "${sf.sourceLabel} · ${sf.sweepRateFps.toInt()} fps · Catmull-Rom 1024px",
-                        12f, 22f, labelPaint
+                        12f, scopeTextPx + 6f, labelPaint
                     )
                 }
             }
@@ -414,34 +423,40 @@ fun RigRemoteConsoleScreen(
             }
         }
 
-        // 6) Precision RF / AF / Mic / NR Sliders
+        // 6) Precision RF / AF / Mic Sliders (committed onValueChangeFinished so CAT busMutex is never flooded!)
         Surface(
             color = radioColors.surfacePanel,
             shape = RoundedCornerShape(10.dp),
             border = BorderStroke(1.dp, radioColors.borderHairline),
             modifier = Modifier.fillMaxWidth()
         ) {
+            var rfDraft by remember(controls.rfPowerPercent) { mutableIntStateOf(controls.rfPowerPercent) }
+            var afDraft by remember(controls.afGainPercent) { mutableIntStateOf(controls.afGainPercent) }
+            var micDraft by remember(controls.micGainPercent) { mutableIntStateOf(controls.micGainPercent) }
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Potencia RF: ${controls.rfPowerPercent}%  ·  AF Gain: ${controls.afGainPercent}%  ·  Mic: ${controls.micGainPercent}%", style = OmniInstrumentTextStyles.telemetry, color = radioColors.vfoAccentCyan)
+                Text("Potencia RF: $rfDraft%  ·  AF Gain: $afDraft%  ·  Mic: $micDraft%", style = OmniInstrumentTextStyles.telemetry, color = radioColors.vfoAccentCyan)
                 Slider(
-                    value = controls.rfPowerPercent.toFloat(),
-                    onValueChange = { controller.sendRigControl(RigControlCommand.SetRfPower(it.toInt())) },
+                    value = rfDraft.toFloat(),
+                    onValueChange = { rfDraft = it.toInt() },
+                    onValueChangeFinished = { controller.sendRigControl(RigControlCommand.SetRfPower(rfDraft)) },
                     valueRange = 5f..100f
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f)) {
-                        Text("AF Gain ${controls.afGainPercent}%", fontSize = 10.sp, color = radioColors.vfoPrimaryText)
+                        Text("AF Gain $afDraft%", fontSize = 10.sp, color = radioColors.vfoPrimaryText)
                         Slider(
-                            value = controls.afGainPercent.toFloat(),
-                            onValueChange = { controller.sendRigControl(RigControlCommand.SetAfGain(it.toInt())) },
+                            value = afDraft.toFloat(),
+                            onValueChange = { afDraft = it.toInt() },
+                            onValueChangeFinished = { controller.sendRigControl(RigControlCommand.SetAfGain(afDraft)) },
                             valueRange = 0f..100f
                         )
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("Mic Gain ${controls.micGainPercent}%", fontSize = 10.sp, color = radioColors.vfoPrimaryText)
+                        Text("Mic Gain $micDraft%", fontSize = 10.sp, color = radioColors.vfoPrimaryText)
                         Slider(
-                            value = controls.micGainPercent.toFloat(),
-                            onValueChange = { controller.sendRigControl(RigControlCommand.SetMicGain(it.toInt())) },
+                            value = micDraft.toFloat(),
+                            onValueChange = { micDraft = it.toInt() },
+                            onValueChangeFinished = { controller.sendRigControl(RigControlCommand.SetMicGain(micDraft)) },
                             valueRange = 0f..100f
                         )
                     }

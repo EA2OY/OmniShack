@@ -72,8 +72,18 @@ class YaesuFt817Driver(
         pace()
         transport.flushInput()
         transport.write(byteArrayOf(0x00, 0x00, 0x00, 0x00, 0x03), 250)
-        val reply = transport.read(5, 300)
-        return if (reply.size >= 5) reply else null
+        val out = ByteArray(5)
+        var got = 0
+        val deadline = System.currentTimeMillis() + 320L
+        while (got < 5 && System.currentTimeMillis() < deadline) {
+            val chunk = transport.read(5 - got, 80)
+            if (chunk.isNotEmpty()) {
+                val n = minOf(chunk.size, 5 - got)
+                System.arraycopy(chunk, 0, out, got, n)
+                got += n
+            }
+        }
+        return if (got >= 5) out else null
     }
 
     private fun pace() {

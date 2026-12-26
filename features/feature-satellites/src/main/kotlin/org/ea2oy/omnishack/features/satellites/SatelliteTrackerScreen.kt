@@ -107,19 +107,41 @@ fun SatelliteTrackerScreen(
 
     val obs = remember(myGrid) { MaidenheadGrid.toLatLon(myGrid) ?: MaidenheadGrid.toLatLon("IN92")!! }
 
-    // Real Android Hardware Compass Sensor (Rotation Vector + GeomagneticField true-north declination!)
+    // Real Android Hardware Compass Sensor with display-rotation remapping (accurate on landscape tablets!) + 1 deg deadband
     DisposableEffect(context, obs) {
         val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val rotSensor = sm?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        val cachedDeclination = GeomagneticField(obs.lat.toFloat(), obs.lon.toFloat(), 50f, System.currentTimeMillis()).declination
         val listener = object : SensorEventListener {
             val rotMatrix = FloatArray(9)
+            val remappedMatrix = FloatArray(9)
             val orientation = FloatArray(3)
+            var lastReportedHeading = -999f
             override fun onSensorChanged(event: SensorEvent) {
                 SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
-                SensorManager.getOrientation(rotMatrix, orientation)
+                val rotation = runCatching {
+                    @Suppress("DEPRECATION")
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                        context.display?.rotation ?: android.view.Surface.ROTATION_0
+                    } else {
+                        (context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager)?.defaultDisplay?.rotation
+                            ?: android.view.Surface.ROTATION_0
+                    }
+                }.getOrDefault(android.view.Surface.ROTATION_0)
+                val (axisX, axisY) = when (rotation) {
+                    android.view.Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
+                    android.view.Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
+                    android.view.Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
+                    else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
+                }
+                SensorManager.remapCoordinateSystem(rotMatrix, axisX, axisY, remappedMatrix)
+                SensorManager.getOrientation(remappedMatrix, orientation)
                 val magAz = Math.toDegrees(orientation[0].toDouble()).toFloat()
-                val decl = GeomagneticField(obs.lat.toFloat(), obs.lon.toFloat(), 50f, System.currentTimeMillis()).declination
-                compassHeadingDeg = ((magAz + decl) % 360f + 360f) % 360f
+                val trueHeading = ((magAz + cachedDeclination) % 360f + 360f) % 360f
+                if (kotlin.math.abs(trueHeading - lastReportedHeading) >= 1.0f) {
+                    lastReportedHeading = trueHeading
+                    compassHeadingDeg = trueHeading
+                }
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         }
@@ -444,7 +466,7 @@ fun SatelliteTrackerScreen(
             }
         }
 
-        if (widthSizeClass == WindowWidthSizeClass.Expanded) {
+        if (widthSizeClass != WindowWidthSizeClass.Compact) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 radarBlock(Modifier.weight(1f))
                 telemetryBlock(Modifier.weight(1.35f))
@@ -464,10 +486,12 @@ private fun SatellitePolarRadarCard(
     modifier: Modifier = Modifier
 ) {
     val radioColors = LocalOmniRadioColors.current
-    val cardinalPaint = remember(radioColors.vfoAccentCyan) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val cardinalPx = with(density) { 11.sp.toPx() }
+    val cardinalPaint = remember(radioColors.vfoAccentCyan, cardinalPx) {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = radioColors.vfoAccentCyan.toArgb()
-            textSize = 26f
+            textSize = cardinalPx
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
             textAlign = android.graphics.Paint.Align.CENTER
         }
@@ -478,8 +502,9 @@ private fun SatellitePolarRadarCard(
         border = BorderStroke(1.dp, radioColors.borderHairline),
         modifier = modifier
     ) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(215.dp).padding(12.dp)) {
-            val r = minOf(size.width, size.height) / 2f - 20f
+        Canvas(modifier = Modifier.fillMaxWidth().height(232.dp).padding(12.dp)) {
+            val margin = cardinalPx + 10f
+            val r = (minOf(size.width, size.height) / 2f - margin).coerceAtLeast(24f)
             val cx = size.width / 2f
             val cy = size.height / 2f
 
@@ -491,9 +516,9 @@ private fun SatellitePolarRadarCard(
 
             val nc = drawContext.canvas.nativeCanvas
             nc.drawText("N", cx, cy - r - 6f, cardinalPaint)
-            nc.drawText("S", cx, cy + r + 22f, cardinalPaint)
-            nc.drawText("E", cx + r + 14f, cy + 9f, cardinalPaint)
-            nc.drawText("O", cx - r - 14f, cy + 9f, cardinalPaint)
+            nc.drawText("S", cx, cy + r + cardinalPx + 4f, cardinalPaint)
+            nc.drawText("E", cx + r + cardinalPx * 0.75f, cy + cardinalPx * 0.35f, cardinalPaint)
+            nc.drawText("O", cx - r - cardinalPx * 0.75f, cy + cardinalPx * 0.35f, cardinalPaint)
 
             // Live Phone Compass Heading Vector (True North)
             if (compassHeadingDeg >= 0f) {

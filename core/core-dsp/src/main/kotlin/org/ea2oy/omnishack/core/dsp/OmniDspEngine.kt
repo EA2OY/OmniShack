@@ -11,19 +11,22 @@ class OmniDspEngine {
         }
     }
 
+    @Volatile
     private var nativeHandle: Long = nativeCreate()
 
     @Volatile
     var waterfallFftPaused: Boolean = false
 
     fun decimate48kTo12k(in48k: FloatArray, inCount: Int, out12k: FloatArray): Int {
-        if (nativeHandle == 0L || inCount <= 0) return 0
-        return nativeDecimate48kTo12k(nativeHandle, in48k, inCount, out12k)
+        val h = nativeHandle
+        if (h == 0L || inCount <= 0) return 0
+        return nativeDecimate48kTo12k(h, in48k, inCount, out12k)
     }
 
     fun interpolate12kTo48k(in12k: FloatArray, inCount: Int, out48k: FloatArray): Int {
-        if (nativeHandle == 0L || inCount <= 0) return 0
-        return nativeInterpolate12kTo48k(nativeHandle, in12k, inCount, out48k)
+        val h = nativeHandle
+        if (h == 0L || inCount <= 0) return 0
+        return nativeInterpolate12kTo48k(h, in12k, inCount, out48k)
     }
 
     fun computeWaterfallRow(
@@ -33,15 +36,17 @@ class OmniDspEngine {
         maxFreqHz: Float = 3_200f,
         outBins: FloatArray
     ): Boolean {
-        if (nativeHandle == 0L || waterfallFftPaused || inCount <= 0) return false
-        nativeComputeWaterfallRow(nativeHandle, in12k, inCount, sampleRateHz, maxFreqHz, outBins)
+        val h = nativeHandle
+        if (h == 0L || waterfallFftPaused || inCount <= 0) return false
+        nativeComputeWaterfallRow(h, in12k, inCount, sampleRateHz, maxFreqHz, outBins)
         return true
     }
 
     fun release() {
-        if (nativeHandle != 0L) {
-            nativeDestroy(nativeHandle)
-            nativeHandle = 0L
+        val h = nativeHandle
+        nativeHandle = 0L
+        if (h != 0L) {
+            nativeDestroy(h)
         }
     }
 

@@ -55,10 +55,17 @@ class UsbSerialCatTransport(
             ?: throw IOException("Permiso USB denegado o dispositivo desconectado: $description")
 
         val selectedPort = driver.ports.getOrElse(portIndex) {
+            connection.close()
             throw IOException("Puerto USB índice $portIndex no disponible (total=${driver.ports.size})")
         }
-        selectedPort.open(connection)
-        selectedPort.setParameters(baudRate, dataBits, stopBits, parity)
+        try {
+            selectedPort.open(connection)
+            selectedPort.setParameters(baudRate, dataBits, stopBits, parity)
+        } catch (e: Exception) {
+            try { selectedPort.close() } catch (_: Exception) {}
+            try { connection.close() } catch (_: Exception) {}
+            throw e
+        }
 
         // CRITICAL SAFETY (HARDWARE-AND-AUDIO-SPEC §1.1): deassert DTR/RTS immediately to avoid TX lock-on
         try {
@@ -125,13 +132,26 @@ class UsbSerialCatTransport(
     companion object {
         const val VID_STM32 = 0x0483
         const val PID_MCHF_UHSDR = 0x5732
+        const val PID_NANOVNA_CDC = 0x5740
         const val VID_SILABS = 0x10C4
         const val PID_CP2102 = 0xEA60
         const val PID_CP2105_DUAL = 0xEA70
+        const val VID_ICOM = 0x0C26
+        const val PID_ICOM_705 = 0x0036
+        const val PID_ICOM_9700 = 0x0029
+        const val PID_ICOM_7610 = 0x0020
+        const val VID_WCH = 0x1A86
+        const val PID_CH9102 = 0x55D4
+        const val PID_CH342 = 0x55D2
 
         fun buildProber(): UsbSerialProber {
             val customTable = ProbeTable()
             customTable.addProduct(VID_STM32, PID_MCHF_UHSDR, CdcAcmSerialDriver::class.java)
+            customTable.addProduct(VID_ICOM, PID_ICOM_705, CdcAcmSerialDriver::class.java)
+            customTable.addProduct(VID_ICOM, PID_ICOM_9700, CdcAcmSerialDriver::class.java)
+            customTable.addProduct(VID_ICOM, PID_ICOM_7610, CdcAcmSerialDriver::class.java)
+            customTable.addProduct(VID_WCH, PID_CH9102, CdcAcmSerialDriver::class.java)
+            customTable.addProduct(VID_WCH, PID_CH342, CdcAcmSerialDriver::class.java)
             return UsbSerialProber(customTable)
         }
 
@@ -153,11 +173,13 @@ class UsbSerialCatTransport(
                 drv.ports.indices.map { idx ->
                     val roleHint = when {
                         dev.vendorId == VID_SILABS && dev.productId == PID_CP2105_DUAL && idx == 0 ->
-                            "IC-7100 Port 0 (Enhanced CI-V)"
+                            "CP2105 Port 0 (Enhanced CAT: Icom/Yaesu)"
                         dev.vendorId == VID_SILABS && dev.productId == PID_CP2105_DUAL && idx == 1 ->
-                            "IC-7100 Port 1 (Standard Keying/Aux)"
+                            "CP2105 Port 1 (Standard Keying/Aux)"
                         dev.vendorId == VID_SILABS && dev.productId == PID_CP2102 ->
-                            "CP2102 (IC-7300 / Radio USB)"
+                            "CP2102 (Icom / Yaesu / Xiegu / DigiRig)"
+                        dev.vendorId == VID_ICOM ->
+                            "Icom USB Nativo (${String.format("%04X", dev.productId)}) [Port $idx]"
                         dev.vendorId == VID_STM32 && dev.productId == PID_MCHF_UHSDR ->
                             "mcHF / UHSDR STM32 CDC"
                         else -> "${dev.productName ?: drv.javaClass.simpleName} [Port $idx]"

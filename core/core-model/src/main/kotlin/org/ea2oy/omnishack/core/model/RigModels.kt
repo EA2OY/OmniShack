@@ -208,11 +208,11 @@ object BuiltInRigProfiles {
         commandPacingMs = 10L
     )
 
-    val ICOM_IC_7110 = RigProfile(
-        id = "icom_ic7110",
-        name = "Icom IC-7110 / IC-7610 / IC-9700 (CI-V + LAN/USB Scope)",
+    val ICOM_IC_7610 = RigProfile(
+        id = "icom_ic7610",
+        name = "Icom IC-7610 / IC-7110 (CI-V 0x98 · LAN/USB Scope)",
         manufacturer = "Icom",
-        model = "IC-7110 / 7610 / 9700",
+        model = "IC-7610 / IC-7110",
         protocolFamily = RigProtocolFamily.ICOM_CIV,
         baudRate = 115_200,
         civAddress = 0x98,
@@ -224,6 +224,26 @@ object BuiltInRigProfiles {
         supportsExtendedControls = true,
         commandPacingMs = 5L
     )
+
+    val ICOM_IC_9700 = RigProfile(
+        id = "icom_ic9700",
+        name = "Icom IC-9700 (CI-V 0xA2 · VHF/UHF/1.2GHz Satélite + Scope)",
+        manufacturer = "Icom",
+        model = "IC-9700",
+        protocolFamily = RigProtocolFamily.ICOM_CIV,
+        baudRate = 115_200,
+        civAddress = 0xA2,
+        pttMethod = PttMethod.CAT,
+        supportsNativeDvkCiv = true,
+        supportsNativeCwText = true,
+        supportsMeters = true,
+        supportsRfScopeCiv = true,
+        supportsExtendedControls = true,
+        commandPacingMs = 5L
+    )
+
+    // Backwards-compatible alias
+    val ICOM_IC_7110: RigProfile get() = ICOM_IC_7610
 
     // ================= YAESU MODERNOS =================
     val YAESU_FTX_1 = RigProfile(
@@ -358,16 +378,29 @@ object BuiltInRigProfiles {
     )
 
     val KENWOOD_QMX = RigProfile(
-        id = "kenwood_qmx",
-        name = "Kenwood TS-590 / TS-890 / TS-990 / Elecraft / QMX",
-        manufacturer = "Kenwood / QRP Labs",
-        model = "TS-590 / TS-990 / QMX",
+        id = "kenwood_ts_series",
+        name = "Kenwood TS-590 / TS-890 / TS-990 (ASCII CAT)",
+        manufacturer = "Kenwood",
+        model = "TS-590 / TS-890 / TS-990",
         protocolFamily = RigProtocolFamily.KENWOOD_ASCII,
         baudRate = 38_400,
         pttMethod = PttMethod.CAT,
         supportsMeters = true,
         supportsExtendedControls = true,
         commandPacingMs = 15L
+    )
+
+    val QRP_LABS_QMX = RigProfile(
+        id = "qrp_qmx_elecraft",
+        name = "QRP Labs QMX / Elecraft KX2·KX3 / (tr)uSDX (TX; CAT)",
+        manufacturer = "QRP Labs / Elecraft",
+        model = "QMX / KX3 / (tr)uSDX",
+        protocolFamily = RigProtocolFamily.KENWOOD_ASCII,
+        baudRate = 38_400,
+        pttMethod = PttMethod.CAT,
+        supportsMeters = false,
+        supportsExtendedControls = false,
+        commandPacingMs = 20L
     )
 
     val TCP_RIGCTLD = RigProfile(
@@ -400,7 +433,8 @@ object BuiltInRigProfiles {
         ICOM_IC_7300_MK2,
         ICOM_IC_705,
         ICOM_IC_7100,
-        ICOM_IC_7110,
+        ICOM_IC_7610,
+        ICOM_IC_9700,
         YAESU_FTX_1,
         YAESU_FT_710,
         YAESU_FTDX10_101,
@@ -411,6 +445,7 @@ object BuiltInRigProfiles {
         YAESU_FT_857_897,
         MCHF_UHSDR,
         KENWOOD_QMX,
+        QRP_LABS_QMX,
         TCP_RIGCTLD,
         SIMULATOR_VOX
     )

@@ -2,6 +2,8 @@ package org.ea2oy.omnishack.modes.voicekeyer
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -9,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.ea2oy.omnishack.core.cat.RigController
 import java.io.File
 
@@ -216,10 +219,13 @@ class VoiceKeyerController(
     }
 
     fun triggerSlot(slotIndex1To8: Int) {
-        abortImmediately("Cambio de memoria DVK")
-        abortRequested = false
+        val prevJob = activePlayJob
+        abortRequested = true
+        prevJob?.cancel()
 
         activePlayJob = scope.launch {
+            prevJob?.cancelAndJoin()
+            abortRequested = false
             do {
                 val cur = _state.value
                 val slot = cur.activeBankSlots.firstOrNull { it.index1To8 == slotIndex1To8 } ?: break
@@ -257,13 +263,18 @@ class VoiceKeyerController(
                         break
                     }
                     val (_, samples) = VoiceKeyerAudioProcessor.readWavMono16(File(wavPath))
-                    rigController.setPtt(true)
-                    delay(cur.pttLeadMs)
-                    if (!abortRequested) {
-                        audioPlaybackSink.playPcm48k(samples) { abortRequested || !isActive }
+                    try {
+                        rigController.setPtt(true)
+                        delay(cur.pttLeadMs)
+                        if (!abortRequested && isActive) {
+                            audioPlaybackSink.playPcm48k(samples) { abortRequested || !isActive }
+                        }
+                    } finally {
+                        withContext(NonCancellable) {
+                            delay(cur.pttTailMs)
+                            rigController.setPtt(false)
+                        }
                     }
-                    delay(cur.pttTailMs)
-                    rigController.setPtt(false)
                 }
 
                 _state.update { it.copy(playingSlotIndex = null) }

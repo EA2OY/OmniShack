@@ -132,9 +132,10 @@ class FtModeRenderer(
                                 OmniHaptics.tick(view)
                                 onSwitchSubMode(mode)
                             },
+                            icon = {},
                             shape = SegmentedButtonDefaults.itemShape(idx, subModes.size)
                         ) {
-                            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -164,7 +165,7 @@ class FtModeRenderer(
                 }
             }
 
-            if (widthSizeClass == WindowWidthSizeClass.Expanded) {
+            if (widthSizeClass != WindowWidthSizeClass.Compact) {
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     DecodeFeedPane(
                         decodes = visibleDecodes,
@@ -597,7 +598,7 @@ private fun QsoControlDock(
                     },
                     modifier = Modifier.weight(1f).height(44.dp)
                 ) {
-                    Text("CQ", fontWeight = FontWeight.Bold)
+                    Text("CQ", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                     onClick = {
@@ -606,7 +607,7 @@ private fun QsoControlDock(
                     },
                     modifier = Modifier.weight(1f).height(44.dp)
                 ) {
-                    Text("POTA", fontSize = 11.sp)
+                    Text("POTA", fontSize = 10.sp, maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                     onClick = {
@@ -615,7 +616,7 @@ private fun QsoControlDock(
                     },
                     modifier = Modifier.weight(1f).height(44.dp)
                 ) {
-                    Text("Hueco", fontSize = 11.sp)
+                    Text("Hueco", fontSize = 10.sp, maxLines = 1, softWrap = false)
                 }
                 Button(
                     onClick = {
@@ -630,7 +631,9 @@ private fun QsoControlDock(
                     Text(
                         if (state.txEnabled) "STOP" else "TX ON",
                         color = Color.White,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

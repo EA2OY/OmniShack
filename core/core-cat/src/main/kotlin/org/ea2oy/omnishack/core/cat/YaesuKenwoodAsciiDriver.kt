@@ -91,8 +91,14 @@ class YaesuKenwoodAsciiDriver(
     }
 
     override fun setPtt(transport: CatTransport, transmit: Boolean): Boolean {
+        val isQmxOrElecraft = profile.id.contains("qmx", ignoreCase = true) ||
+            profile.id.contains("elecraft", ignoreCase = true) ||
+            profile.id.contains("kx", ignoreCase = true) ||
+            profile.id.contains("trusdx", ignoreCase = true)
         val cmd = if (isYaesu) {
             if (transmit) "TX1;" else "TX0;"
+        } else if (isQmxOrElecraft) {
+            if (transmit) "TX;" else "RX;"
         } else {
             if (transmit) "TX1;" else "RX;"
         }
@@ -142,10 +148,14 @@ class YaesuKenwoodAsciiDriver(
                 is RigControlCommand.SetAutoNotch -> "BC0${if (command.enabled) 1 else 0};"
                 is RigControlCommand.SetCompressor -> "PR0${if (command.enabled) 1 else 0};"
                 is RigControlCommand.SetVox -> "VX${if (command.enabled) 1 else 0};"
-                is RigControlCommand.SetSplit -> "ST${if (command.enabled) 1 else 0};"
+                is RigControlCommand.SetSplit -> "FT${if (command.enabled) 1 else 0};"
                 is RigControlCommand.SwapVfoAb -> "SV;"
                 is RigControlCommand.StartAtuTune -> "AC002;"
-                is RigControlCommand.SetFilter -> "SH0${command.filterIndex1To3.coerceIn(1, 3)};"
+                is RigControlCommand.SetFilter -> when (command.filterIndex1To3.coerceIn(1, 3)) {
+                    1 -> "SH012;" // Wide (~2400-3000 Hz)
+                    2 -> "SH008;" // Mid (~1800 Hz)
+                    else -> "SH003;" // Narrow (~500 Hz)
+                }
                 else -> return false
             }
         } else {
@@ -167,10 +177,16 @@ class YaesuKenwoodAsciiDriver(
     private fun query(transport: CatTransport, cmd: String): String? {
         transport.flushInput()
         transport.write(cmd.toByteArray(Charsets.US_ASCII), 250)
-        val raw = transport.read(64, 250)
-        if (raw.isEmpty()) return null
-        val text = raw.toString(Charsets.US_ASCII)
-        val endIdx = text.indexOf(';')
-        return if (endIdx >= 0) text.substring(0, endIdx + 1) else text
+        val sb = StringBuilder(64)
+        val deadline = System.currentTimeMillis() + 260L
+        while (System.currentTimeMillis() < deadline) {
+            val raw = transport.read(64, 65)
+            if (raw.isNotEmpty()) {
+                sb.append(raw.toString(Charsets.US_ASCII))
+                val endIdx = sb.indexOf(";")
+                if (endIdx >= 0) return sb.substring(0, endIdx + 1)
+            }
+        }
+        return if (sb.isNotEmpty()) sb.toString() else null
     }
 }

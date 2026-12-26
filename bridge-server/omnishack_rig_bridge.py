@@ -52,9 +52,16 @@ def run_bridge(port: str, baud: int, civ_addr: int, android_ip: str, udp_port: i
     udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     print(f"[OmniShack Bridge] Opening {port} @ {baud} bps (CI-V 0x{civ_addr:02X}) -> UDP {android_ip}:{udp_port}")
 
-    with serial.Serial(port, baudrate=baud, timeout=0.05) as ser:
-        ser.dtr = False
-        ser.rts = False
+    # CRITICAL RF SAFETY: Pre-configure DTR=False, RTS=False BEFORE opening port so USB-Send never pulses TX!
+    ser = serial.Serial()
+    ser.port = port
+    ser.baudrate = baud
+    ser.timeout = 0.05
+    ser.dtr = False
+    ser.rts = False
+    ser.open()
+
+    with ser:
         # Enable Scope display + Scope wave output on IC-7300 / IC-705 / IC-7610
         ser.write(build_civ_frame(civ_addr, ctrl_addr, bytes([0x27, 0x10, 0x01])))
         time.sleep(0.05)
@@ -62,6 +69,7 @@ def run_bridge(port: str, baud: int, civ_addr: int, android_ip: str, udp_port: i
 
         rx_buf = bytearray()
         bins = bytearray(475)
+        received_divs = set()
         center_mode = 1
         start_freq = 14_049_000
         end_freq = 14_099_000
@@ -74,11 +82,17 @@ def run_bridge(port: str, baud: int, civ_addr: int, android_ip: str, udp_port: i
                 if not chunk:
                     continue
                 rx_buf.extend(chunk)
+                if len(rx_buf) > 4096:
+                    del rx_buf[:-2048]
 
                 while True:
                     s_idx = rx_buf.find(b"\xfe\xfe")
                     if s_idx < 0:
-                        rx_buf.clear()
+                        # Preserve a trailing 0xFE in case the 0xFE 0xFE preamble split across reads
+                        if rx_buf and rx_buf[-1] == 0xFE:
+                            del rx_buf[:-1]
+                        else:
+                            rx_buf.clear()
                         break
                     if s_idx > 0:
                         del rx_buf[:s_idx]
@@ -95,6 +109,8 @@ def run_bridge(port: str, baud: int, civ_addr: int, android_ip: str, udp_port: i
                         div_num = bcd_to_int(payload[3])
                         div_max = max(1, bcd_to_int(payload[4]))
                         if div_num == 1 and len(payload) >= 17:
+                            received_divs.clear()
+                            received_divs.add(1)
                             center_mode = 1 if payload[5] == 0x00 else 0
                             f1 = decode_civ_bcd_freq(payload, 6)
                             f2 = decode_civ_bcd_freq(payload, 11)
@@ -109,7 +125,8 @@ def run_bridge(port: str, baud: int, civ_addr: int, android_ip: str, udp_port: i
                             data = payload[5:]
                             end_off = min(475, slice_off + len(data))
                             bins[slice_off:end_off] = data[: end_off - slice_off]
-                            if div_num == div_max:
+                            received_divs.add(div_num)
+                            if div_num == div_max and len(received_divs) >= div_max:
                                 pkt = struct.pack(">4sBQQH", b"OMNI", center_mode, start_freq, end_freq, 475) + bytes(bins)
                                 udp.sendto(pkt, (android_ip, udp_port))
                                 sweeps += 1

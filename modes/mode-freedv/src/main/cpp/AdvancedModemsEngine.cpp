@@ -74,7 +74,9 @@ Java_org_ea2oy_omnishack_modes_freedv_AdvancedNativeModems_nativeFt2Modulate12k(
     jbyteArray payloadBytes,
     jfloat baseFreqHz
 ) {
+    if (!payloadBytes) return env->NewFloatArray(0);
     jsize len = env->GetArrayLength(payloadBytes);
+    if (len <= 0) return env->NewFloatArray(0);
     std::vector<uint8_t> bytes(len);
     env->GetByteArrayRegion(payloadBytes, 0, len, reinterpret_cast<jbyte*>(bytes.data()));
 
@@ -115,6 +117,7 @@ Java_org_ea2oy_omnishack_modes_freedv_AdvancedNativeModems_nativeFt2Demodulate12
     jfloatArray pcmArray,
     jfloat baseFreqHz
 ) {
+    if (!pcmArray) return env->NewByteArray(0);
     jsize totalSamples = env->GetArrayLength(pcmArray);
     int numSymbols = totalSamples / kFt2Sps;
     if (numSymbols < 12) return env->NewByteArray(0);
@@ -170,7 +173,9 @@ Java_org_ea2oy_omnishack_modes_freedv_AdvancedNativeModems_nativeOfdmBurstModula
     jfloat baseFreqHz
 ) {
     // 1-second Rattlegram-class 8-subcarrier OFDM acoustic burst @ 12 kHz (480 samples = 40 ms/block)
+    if (!payloadBytes) return env->NewFloatArray(0);
     jsize len = env->GetArrayLength(payloadBytes);
+    if (len <= 0) return env->NewFloatArray(0);
     std::vector<uint8_t> bytes(len);
     env->GetByteArrayRegion(payloadBytes, 0, len, reinterpret_cast<jbyte*>(bytes.data()));
 
@@ -205,6 +210,7 @@ Java_org_ea2oy_omnishack_modes_freedv_AdvancedNativeModems_nativeOfdmBurstDemodu
 ) {
     constexpr int kBlockSamples = 480;
     constexpr double kCarrierSpacing = 75.0;
+    if (!pcmArray) return env->NewByteArray(0);
     jsize total = env->GetArrayLength(pcmArray);
     int blocks = total / kBlockSamples;
     if (blocks <= 0) return env->NewByteArray(0);
@@ -233,7 +239,9 @@ Java_org_ea2oy_omnishack_modes_freedv_AdvancedNativeModems_nativeLpc8AnalyzeFram
     jobject /* thiz */,
     jfloatArray framePcm
 ) {
+    if (!framePcm) return env->NewFloatArray(9);
     jsize len = env->GetArrayLength(framePcm);
+    if (len <= 0) return env->NewFloatArray(9);
     std::vector<float> frame(len);
     env->GetFloatArrayRegion(framePcm, 0, len, frame.data());
 

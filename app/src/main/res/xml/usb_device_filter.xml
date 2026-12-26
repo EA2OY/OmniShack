@@ -11,6 +11,10 @@
     <!-- FTDI FT232R / FT232H -->
     <usb-device vendor-id="1027" product-id="24577" />
     <usb-device vendor-id="1027" product-id="24596" />
-    <!-- WCH CH340 / CH341 -->
+    <!-- WCH CH340 / CH341 / CH9102 / CH342 (Xiegu X6100, DigiRig v1.9+) -->
     <usb-device vendor-id="6790" product-id="29987" />
+    <usb-device vendor-id="6790" product-id="21972" />
+    <usb-device vendor-id="6790" product-id="21970" />
+    <!-- Icom Native USB CDC (0x0C26: IC-705, IC-9700, IC-7610) -->
+    <usb-device vendor-id="3110" />
 </resources>

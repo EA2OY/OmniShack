@@ -59,14 +59,16 @@ class AndroidGnssClockBridge(
     }
 
     fun stop() {
-        if (!registered) return
-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
-        try {
-            lm.unregisterGnssMeasurementsCallback(callback)
-        } catch (_: Exception) {
-            // Safe cleanup
-        } finally {
-            registered = false
+        if (registered) {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            try {
+                lm?.unregisterGnssMeasurementsCallback(callback)
+            } catch (_: Exception) {
+                // Safe cleanup
+            } finally {
+                registered = false
+            }
         }
+        executor.shutdownNow()
     }
 }

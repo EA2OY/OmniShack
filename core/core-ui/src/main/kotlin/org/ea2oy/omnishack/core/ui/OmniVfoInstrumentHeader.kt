@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -125,15 +127,30 @@ fun OmniVfoInstrumentHeader(
         border = BorderStroke(1.dp, if (isTx) radioColors.txActiveRed else radioColors.borderHairline),
         modifier = modifier.fillMaxWidth()
     ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val isNarrowPhone = maxWidth < 385.dp
+            val vfoMainSp = when {
+                isExpandedTablet -> 30.sp
+                isNarrowPhone -> 18.sp
+                else -> 22.sp
+            }
+            val vfoSubSp = when {
+                isExpandedTablet -> 18.sp
+                isNarrowPhone -> 12.sp
+                else -> 14.sp
+            }
+            val rowPadH = if (isNarrowPhone) 6.dp else 8.dp
+            val rowGap = if (isNarrowPhone) 4.dp else 6.dp
+
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = rowPadH, vertical = 5.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // ROW 1: Band Pill | Giant Tabular VFO | Mode Deck Pill | (Tablet: Meter) | Permanent STOP TX >=48dp
+            // ROW 1: Band Pill | Giant Tabular VFO | Mode Deck Pill | Permanent STOP TX >=48dp
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(rowGap)
             ) {
                 // Band Matrix Button
                 Surface(
@@ -148,52 +165,66 @@ fun OmniVfoInstrumentHeader(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                        modifier = Modifier.padding(horizontal = if (isNarrowPhone) 5.dp else 8.dp)
                     ) {
                         Text(
                             text = rigTelemetry.currentBand?.label ?: "VFO",
-                            style = OmniInstrumentTextStyles.telemetry,
+                            style = OmniInstrumentTextStyles.telemetry.copy(fontSize = if (isNarrowPhone) 11.sp else 12.sp),
                             fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            softWrap = false,
                             color = radioColors.vfoAccentCyan
                         )
-                        Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Banda", tint = radioColors.vfoAccentCyan, modifier = Modifier.size(18.dp))
+                        if (!isNarrowPhone) {
+                            Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Banda", tint = radioColors.vfoAccentCyan, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
 
-                // Giant Tabular VFO Frequency Display
+                // Giant Tabular VFO Frequency Display (auto-scales cleanly down to 320dp veteran phones!)
                 Column(
                     modifier = Modifier
+                        .weight(1f)
                         .clickable { onOpenBandMatrix() }
                         .padding(horizontal = 2.dp)
                 ) {
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = mainFreqStr,
-                            style = OmniInstrumentTextStyles.vfoMhz.copy(fontSize = if (isExpandedTablet) 30.sp else 22.sp),
+                            style = OmniInstrumentTextStyles.vfoMhz.copy(fontSize = vfoMainSp),
+                            maxLines = 1,
+                            softWrap = false,
                             color = if (isTx) radioColors.txActiveRed else radioColors.vfoPrimaryText
                         )
                         Text(
                             text = subHzStr,
-                            style = OmniInstrumentTextStyles.vfoSubHz.copy(fontSize = if (isExpandedTablet) 18.sp else 14.sp),
+                            style = OmniInstrumentTextStyles.vfoSubHz.copy(fontSize = vfoSubSp),
+                            maxLines = 1,
+                            softWrap = false,
                             color = radioColors.vfoPrimaryText.copy(alpha = 0.72f),
-                            modifier = Modifier.padding(bottom = 2.dp)
+                            modifier = Modifier.padding(bottom = 1.dp)
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (rigTelemetry.connected) rigTelemetry.rigName.take(18) else "VOX / Simulador",
-                            style = OmniInstrumentTextStyles.microLabel,
-                            color = radioColors.vfoPrimaryText.copy(alpha = 0.65f)
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (!isNarrowPhone) {
+                            Text(
+                                text = if (rigTelemetry.connected) rigTelemetry.rigName.take(16) else "VOX / Simulador",
+                                style = OmniInstrumentTextStyles.microLabel,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = radioColors.vfoPrimaryText.copy(alpha = 0.65f),
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
                         Text(
                             text = utcText,
                             style = OmniInstrumentTextStyles.telemetry.copy(fontSize = 10.sp),
+                            maxLines = 1,
+                            softWrap = false,
                             color = radioColors.vfoAccentCyan
                         )
                     }
                 }
-
-                Spacer(Modifier.weight(1f))
 
                 // Mode Deck Button (or pulsing LSB Guardrail warning!)
                 val wrongLsb = rigTelemetry.isWrongSidebandForDigital
@@ -209,18 +240,31 @@ fun OmniVfoInstrumentHeader(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                        modifier = Modifier.padding(horizontal = if (isNarrowPhone) 6.dp else 8.dp)
                     ) {
                         if (wrongLsb) {
                             Icon(Icons.Rounded.WarningAmber, contentDescription = "LSB", tint = Color.Black, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(3.dp))
-                            Text("¡LSB!→USB", style = OmniInstrumentTextStyles.microLabel, color = Color.Black)
+                            Spacer(Modifier.width(2.dp))
+                            Text("LSB→USB", style = OmniInstrumentTextStyles.microLabel, maxLines = 1, softWrap = false, color = Color.Black)
                         } else {
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(activeModeLabel, style = OmniInstrumentTextStyles.microLabel, color = radioColors.vfoPrimaryText)
-                                Text(rigTelemetry.modulation.name, fontSize = 9.sp, color = radioColors.vfoAccentCyan)
+                                Text(
+                                    activeModeLabel.take(if (isNarrowPhone) 7 else 11),
+                                    style = OmniInstrumentTextStyles.microLabel,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = radioColors.vfoPrimaryText
+                                )
+                                Text(
+                                    rigTelemetry.modulation.name.replace("_DATA", "-D"),
+                                    fontSize = 9.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    color = radioColors.vfoAccentCyan
+                                )
                             }
-                            Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Modos", tint = radioColors.vfoPrimaryText, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Modos", tint = radioColors.vfoPrimaryText, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -244,17 +288,19 @@ fun OmniVfoInstrumentHeader(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.padding(horizontal = if (isNarrowPhone) 7.dp else 10.dp)
                     ) {
                         Icon(Icons.Rounded.PowerSettingsNew, contentDescription = "STOP TX", tint = stopFg, modifier = Modifier.size(18.dp))
                         Text(
                             text = when {
-                                isTx -> "STOP TX"
-                                txArmed -> "ARMED"
+                                isTx -> if (isNarrowPhone) "STOP" else "STOP TX"
+                                txArmed -> if (isNarrowPhone) "ARM" else "ARMED"
                                 else -> "RX"
                             },
                             style = OmniInstrumentTextStyles.microLabel,
+                            maxLines = 1,
+                            softWrap = false,
                             color = stopFg
                         )
                     }
@@ -293,13 +339,14 @@ fun OmniVfoInstrumentHeader(
                     }
                 }
 
-                IconButton(onClick = onTogglePocketLock, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.ScreenLockPortrait, contentDescription = "Modo Bolsillo", tint = radioColors.vfoPrimaryText.copy(alpha = 0.8f), modifier = Modifier.size(19.dp))
+                IconButton(onClick = onTogglePocketLock, modifier = Modifier.size(44.dp)) {
+                    Icon(Icons.Rounded.ScreenLockPortrait, contentDescription = "Modo Bolsillo", tint = radioColors.vfoPrimaryText.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
                 }
-                IconButton(onClick = onOpenContextualHelp, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.HelpOutline, contentDescription = "Ayuda rápida", tint = radioColors.vfoAccentCyan, modifier = Modifier.size(19.dp))
+                IconButton(onClick = onOpenContextualHelp, modifier = Modifier.size(44.dp)) {
+                    Icon(Icons.Rounded.HelpOutline, contentDescription = "Ayuda", tint = radioColors.vfoAccentCyan, modifier = Modifier.size(20.dp))
                 }
             }
+        }
         }
     }
 }

@@ -178,11 +178,21 @@ Java_org_ea2oy_omnishack_core_dsp_OmniDspEngine_nativeDecimate48kTo12k(
 ) {
     auto* dsp = reinterpret_cast<OmniDspProcessor*>(handle);
     if (!dsp || !in48k || !out12k || inCount <= 0) return 0;
+    const jint safeIn = std::min<jint>(inCount, env->GetArrayLength(in48k));
     const jsize maxOut = env->GetArrayLength(out12k);
-    std::vector<float> inBuf(static_cast<size_t>(inCount));
+    if (safeIn <= 0 || maxOut <= 0) return 0;
+    if (safeIn <= 4096 && maxOut <= 2048) {
+        float inBuf[4096];
+        float outBuf[2048];
+        env->GetFloatArrayRegion(in48k, 0, safeIn, inBuf);
+        const int produced = dsp->decimate48kTo12k(inBuf, safeIn, outBuf, maxOut);
+        if (produced > 0) env->SetFloatArrayRegion(out12k, 0, produced, outBuf);
+        return produced;
+    }
+    std::vector<float> inBuf(static_cast<size_t>(safeIn));
     std::vector<float> outBuf(static_cast<size_t>(maxOut));
-    env->GetFloatArrayRegion(in48k, 0, inCount, inBuf.data());
-    const int produced = dsp->decimate48kTo12k(inBuf.data(), inCount, outBuf.data(), maxOut);
+    env->GetFloatArrayRegion(in48k, 0, safeIn, inBuf.data());
+    const int produced = dsp->decimate48kTo12k(inBuf.data(), safeIn, outBuf.data(), maxOut);
     if (produced > 0) {
         env->SetFloatArrayRegion(out12k, 0, produced, outBuf.data());
     }
@@ -195,11 +205,13 @@ Java_org_ea2oy_omnishack_core_dsp_OmniDspEngine_nativeInterpolate12kTo48k(
 ) {
     auto* dsp = reinterpret_cast<OmniDspProcessor*>(handle);
     if (!dsp || !in12k || !out48k || inCount <= 0) return 0;
+    const jint safeIn = std::min<jint>(inCount, env->GetArrayLength(in12k));
     const jsize maxOut = env->GetArrayLength(out48k);
-    std::vector<float> inBuf(static_cast<size_t>(inCount));
+    if (safeIn <= 0 || maxOut <= 0) return 0;
+    std::vector<float> inBuf(static_cast<size_t>(safeIn));
     std::vector<float> outBuf(static_cast<size_t>(maxOut));
-    env->GetFloatArrayRegion(in12k, 0, inCount, inBuf.data());
-    const int produced = dsp->interpolate12kTo48k(inBuf.data(), inCount, outBuf.data(), maxOut);
+    env->GetFloatArrayRegion(in12k, 0, safeIn, inBuf.data());
+    const int produced = dsp->interpolate12kTo48k(inBuf.data(), safeIn, outBuf.data(), maxOut);
     if (produced > 0) {
         env->SetFloatArrayRegion(out48k, 0, produced, outBuf.data());
     }
@@ -212,11 +224,21 @@ Java_org_ea2oy_omnishack_core_dsp_OmniDspEngine_nativeComputeWaterfallRow(
 ) {
     auto* dsp = reinterpret_cast<OmniDspProcessor*>(handle);
     if (!dsp || !in12k || !outBins || inCount <= 0) return;
+    const jint safeIn = std::min<jint>(inCount, env->GetArrayLength(in12k));
     const jsize binCount = env->GetArrayLength(outBins);
-    std::vector<float> inBuf(static_cast<size_t>(inCount));
+    if (safeIn <= 0 || binCount <= 0) return;
+    if (safeIn <= 2048 && binCount <= 1024) {
+        float inBuf[2048];
+        float outBuf[1024];
+        env->GetFloatArrayRegion(in12k, 0, safeIn, inBuf);
+        dsp->computeWaterfallRow(inBuf, safeIn, sampleRateHz, maxFreqHz, outBuf, binCount);
+        env->SetFloatArrayRegion(outBins, 0, binCount, outBuf);
+        return;
+    }
+    std::vector<float> inBuf(static_cast<size_t>(safeIn));
     std::vector<float> outBuf(static_cast<size_t>(binCount));
-    env->GetFloatArrayRegion(in12k, 0, inCount, inBuf.data());
-    dsp->computeWaterfallRow(inBuf.data(), inCount, sampleRateHz, maxFreqHz, outBuf.data(), binCount);
+    env->GetFloatArrayRegion(in12k, 0, safeIn, inBuf.data());
+    dsp->computeWaterfallRow(inBuf.data(), safeIn, sampleRateHz, maxFreqHz, outBuf.data(), binCount);
     env->SetFloatArrayRegion(outBins, 0, binCount, outBuf.data());
 }
 

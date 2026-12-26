@@ -52,7 +52,11 @@ fun OfflineHelpAndDoctorScreen(
     Column(modifier = modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = selectedTab) {
             tabs.forEachIndexed { idx, title ->
-                Tab(selected = selectedTab == idx, onClick = { selectedTab = idx }, text = { Text(title, fontSize = 12.sp) })
+                Tab(
+                    selected = selectedTab == idx,
+                    onClick = { selectedTab = idx },
+                    text = { Text(title, fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                )
             }
         }
 
@@ -60,7 +64,7 @@ fun OfflineHelpAndDoctorScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                label = { Text("Buscar en ayuda 100% offline...") },
+                label = { Text("Buscar en el manual técnico offline") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -154,57 +158,57 @@ private fun StationDoctorTab(
     ) {
         item {
             Text(
-                "Doctor de Estación (Pre-Flight Check)",
+                "Doctor de Estación — Verificación previa a TX",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                "Verifica en segundos los 4 eslabones clave antes de transmitir al aire. Funciona 100% offline.",
+                "Comprueba reloj UTC, audio Oboe y control CAT antes de transmitir. Operativo sin conexión a red.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         item {
             DoctorCheckRow(
-                title = "1. Reloj de Precisión (<50 ms FT2 / <400 ms FT8)",
+                title = "1. Reloj UTC (< 50 ms FT2 · < 400 ms FT8)",
                 status = clockStatus.badgeText,
                 level = clockStatus.healthFor(400),
-                hint = "Fuente GNSS prioritaria en campo; SNTP multi-muestra con red."
+                hint = "Prioridad GNSS en portable; respaldo SNTP multi-muestra con red."
             )
         }
         item {
             val audioOk = audioTelemetry.rxStreamActive && !audioTelemetry.rxClipping && audioTelemetry.rxRmsDbfs > -75f
             DoctorCheckRow(
-                title = "2. Cadena de Audio Oboe 48 kHz (${audioTelemetry.activeInputPreset})",
-                status = if (audioTelemetry.rxStreamActive) "RX ${audioTelemetry.rxRmsDbfs.toInt()} dBFS · XRuns ${audioTelemetry.rxXRunCount}" else "Stream RX inactivo",
+                title = "2. Audio Oboe 48 kHz (${audioTelemetry.activeInputPreset})",
+                status = if (audioTelemetry.rxStreamActive) "RX ${audioTelemetry.rxRmsDbfs.toInt()} dBFS · XRuns ${audioTelemetry.rxXRunCount}" else "Entrada RX detenida",
                 level = if (audioTelemetry.rxClipping) HealthLevel.ERROR else if (audioOk) HealthLevel.OK else HealthLevel.WARN,
-                hint = if (audioTelemetry.otherAppPlaybackWarning) "Aviso: otra app está reproduciendo audio." else "Sin saturación; alertas aisladas del bus TX."
+                hint = if (audioTelemetry.otherAppPlaybackWarning) "Aviso: otra aplicación reproduce audio en el sistema." else "Sin recorte. Alertas de interfaz aisladas del bus TX."
             )
         }
         item {
             DoctorCheckRow(
-                title = "3. Control CAT y Guardarraíl de Banda/Modo",
-                status = if (rigTelemetry.connected) "${rigTelemetry.rigName} · ${rigTelemetry.frequencyHz / 1000} kHz (${rigTelemetry.modulation})" else "Desconectado",
+                title = "3. Control CAT y verificación de banda/modo",
+                status = if (rigTelemetry.connected) "${rigTelemetry.rigName} · ${rigTelemetry.frequencyHz / 1000} kHz (${rigTelemetry.modulation})" else "Sin conexión CAT",
                 level = when {
                     rigTelemetry.bandWarning != null -> HealthLevel.ERROR
                     rigTelemetry.connected -> HealthLevel.OK
                     else -> HealthLevel.WARN
                 },
-                hint = rigTelemetry.bandWarning ?: "Recuerda: la tecla física VOLUMEN ABAJO corta TX de emergencia ante RFI."
+                hint = rigTelemetry.bandWarning ?: "Tecla física Volumen Abajo: corta el PTT de inmediato."
             )
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(onClick = onResyncClock, modifier = Modifier.weight(1f)) {
-                    Text("Sync NTP/GNSS", fontSize = 12.sp)
+                    Text("Sync NTP/GNSS", fontSize = 12.sp, maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(onClick = onRunTunePulse, modifier = Modifier.weight(1f)) {
-                    Text("Pulso TUNE 1s", fontSize = 12.sp)
+                    Text("Pulso TUNE 1 s", fontSize = 12.sp, maxLines = 1, softWrap = false)
                 }
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onStartSimulatorMode, modifier = Modifier.fillMaxWidth()) {
-                Text("Practicar en Modo Simulador sin Emisora")
+                Text("Activar modo simulador (sin equipo)")
             }
         }
     }

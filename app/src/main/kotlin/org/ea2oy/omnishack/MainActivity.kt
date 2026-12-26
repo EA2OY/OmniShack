@@ -93,6 +93,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import org.ea2oy.omnishack.core.cat.DiscoveredUsbSerialPort
 import org.ea2oy.omnishack.core.logbook.FastQsoLineParser
@@ -143,17 +144,30 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
-        runCatching {
-            contentResolver.openInputStream(uri)?.use { stream ->
-                val bmp = BitmapFactory.decodeStream(stream)
-                if (bmp != null) {
-                    val pcm = controller.sstvController.encodeBitmapToSstv12k(bmp, pendingSstvTxMode)
-                    controller.transmitPcm12kOverOboe(pcm, "TX SSTV Foto ${pendingSstvTxMode.displayName}")
-                    controller.sstvController.setStatus("Transmitiendo foto SSTV ${pendingSstvTxMode.displayName} (${pcm.size / 12_000}s)...")
+        val mode = pendingSstvTxMode
+        controller.sstvController.setStatus("Codificando imagen SSTV ${mode.displayName}...")
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (bounds.outWidth / sample > 640 || bounds.outHeight / sample > 640) {
+                    sample *= 2
                 }
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                if (bmp != null) {
+                    try {
+                        val pcm = controller.sstvController.encodeBitmapToSstv12k(bmp, mode)
+                        controller.transmitPcm12kOverOboe(pcm, "TX SSTV ${mode.displayName}")
+                        controller.sstvController.setStatus("TX SSTV ${mode.displayName} activo (${pcm.size / 12_000} s).")
+                    } finally {
+                        bmp.recycle()
+                    }
+                }
+            }.onFailure { e ->
+                controller.sstvController.setStatus("Error al cargar imagen SSTV: ${e.message}")
             }
-        }.onFailure { e ->
-            controller.sstvController.setStatus("Error cargando foto SSTV: ${e.message}")
         }
     }
 
@@ -194,7 +208,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        controller = OmniShackController(applicationContext)
+        controller = (application as OmniShackApplication).controller
         RadioForegroundService.start(this)
         registerUsbReceivers()
         requestInitialPermissions()
@@ -279,11 +293,18 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+            controller.refreshUsbPorts()
+        }
+    }
+
     override fun onDestroy() {
         runCatching { unregisterReceiver(usbPermissionReceiver) }
         runCatching { unregisterReceiver(usbAttachDetachReceiver) }
         if (isFinishing) {
-            controller.release()
+            controller.emergencyStopTx("Cierre de aplicación — PTT OFF")
             RadioForegroundService.stop(this)
         }
         super.onDestroy()
@@ -395,7 +416,8 @@ private fun OmniShackRootScreen(
         }
     }
 
-    val useTabletRail = widthSizeClass == WindowWidthSizeClass.Expanded
+    val useTabletRail = widthSizeClass != WindowWidthSizeClass.Compact
+    val isExpandedTablet = widthSizeClass == WindowWidthSizeClass.Expanded
 
     Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(modifier = Modifier.fillMaxSize()) {
@@ -426,13 +448,15 @@ private fun OmniShackRootScreen(
                         icon = { Icon(Icons.Rounded.HealthAndSafety, contentDescription = "Doctor") },
                         label = { Text("Doctor", fontSize = 11.sp) }
                     )
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { showTabletSidecar = !showTabletSidecar }) {
-                        Icon(
-                            Icons.Rounded.ViewSidebar,
-                            contentDescription = "Panel auxiliar",
-                            tint = if (showTabletSidecar) radioColors.vfoAccentCyan else radioColors.vfoPrimaryText.copy(alpha = 0.5f)
-                        )
+                    if (isExpandedTablet) {
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { showTabletSidecar = !showTabletSidecar }) {
+                            Icon(
+                                Icons.Rounded.ViewSidebar,
+                                contentDescription = "Panel auxiliar",
+                                tint = if (showTabletSidecar) radioColors.vfoAccentCyan else radioColors.vfoPrimaryText.copy(alpha = 0.5f)
+                            )
+                        }
                     }
                 }
                 VerticalDivider(color = radioColors.borderHairline)
@@ -472,25 +496,25 @@ private fun OmniShackRootScreen(
                                 selected = activeNavTab == 0,
                                 onClick = { activeNavTab = 0 },
                                 icon = { Icon(Icons.Rounded.GraphicEq, contentDescription = "Operar") },
-                                label = { Text("Operar", fontSize = 11.sp) }
+                                label = { Text("Operar", fontSize = 11.sp, maxLines = 1, softWrap = false) }
                             )
                             NavigationBarItem(
                                 selected = activeNavTab == 1,
                                 onClick = { activeNavTab = 1 },
                                 icon = { Icon(Icons.Rounded.MenuBook, contentDescription = "Log/QSL") },
-                                label = { Text("Log/QSL", fontSize = 11.sp) }
+                                label = { Text("Log/QSL", fontSize = 11.sp, maxLines = 1, softWrap = false) }
                             )
                             NavigationBarItem(
                                 selected = activeNavTab == 2,
                                 onClick = { activeNavTab = 2 },
                                 icon = { Icon(Icons.Rounded.SettingsInputAntenna, contentDescription = "Radio") },
-                                label = { Text("Radio", fontSize = 11.sp) }
+                                label = { Text("Radio", fontSize = 11.sp, maxLines = 1, softWrap = false) }
                             )
                             NavigationBarItem(
                                 selected = activeNavTab == 3,
                                 onClick = { activeNavTab = 3 },
                                 icon = { Icon(Icons.Rounded.HealthAndSafety, contentDescription = "Doctor") },
-                                label = { Text("Doctor", fontSize = 11.sp) }
+                                label = { Text("Doctor", fontSize = 11.sp, maxLines = 1, softWrap = false) }
                             )
                         }
                     }
@@ -507,17 +531,41 @@ private fun OmniShackRootScreen(
                                 Column(modifier = Modifier.weight(1.65f).fillMaxHeight()) {
                                     // Coupled Panadapter + HD Waterfall Dock shared across ALL spectral modes!
                                     if (activeModeDeckItem.supportsWaterfall) {
+                                        val js8St by controller.js8Controller.state.collectAsState()
+                                        val hfSt by controller.hfClassicSession.state.collectAsState()
+                                        val activeMarkers = when (activeOperateSubTab) {
+                                            0 -> wfMarkers
+                                            3 -> listOf(
+                                                org.ea2oy.omnishack.modes.api.WaterfallMarker(
+                                                    "js8_rx", js8St.rxFreqHz, 50f,
+                                                    org.ea2oy.omnishack.modes.api.WaterfallMarkerStyle.RX_BRACKET, "JS8"
+                                                )
+                                            )
+                                            5 -> listOf(
+                                                org.ea2oy.omnishack.modes.api.WaterfallMarker(
+                                                    "hf_rx", hfSt.rxFreqHz, 170f,
+                                                    org.ea2oy.omnishack.modes.api.WaterfallMarkerStyle.RX_BRACKET, hfSt.activeMode.name
+                                                )
+                                            )
+                                            else -> emptyList()
+                                        }
                                         OmniSpectrumWaterfallDock(
                                             store = controller.waterfallStore,
-                                            markers = if (activeOperateSubTab == 0) wfMarkers else emptyList(),
+                                            markers = activeMarkers,
                                             dialFreqHz = rigTelemetry.frequencyHz,
-                                            height = if (useTabletRail) 204.dp else 152.dp,
+                                            height = when (widthSizeClass) {
+                                                WindowWidthSizeClass.Expanded -> 204.dp
+                                                WindowWidthSizeClass.Medium -> 176.dp
+                                                else -> 136.dp
+                                            },
                                             onTapFreq = { hz ->
                                                 ftRenderer.onWaterfallTap(hz, false, controller.ftDriver::onCommand)
+                                                controller.js8Controller.setRxFreqHz(hz)
                                                 controller.hfClassicSession.setRxFreqHz(hz)
                                             },
                                             onLongPressFreq = { hz ->
                                                 ftRenderer.onWaterfallTap(hz, true, controller.ftDriver::onCommand)
+                                                controller.js8Controller.setRxFreqHz(hz)
                                                 controller.hfClassicSession.setRxFreqHz(hz)
                                             }
                                         )
@@ -618,8 +666,8 @@ private fun OmniShackRootScreen(
                                     }
                                 }
 
-                                // HONOR MAGICPAD 4 3:2 TRI-PANEL SIDECAR (Collapsible Mini-Log FLE / Sat / Beacons)
-                                if (useTabletRail && showTabletSidecar) {
+                                // HONOR MAGICPAD 4 3:2 TRI-PANEL SIDECAR (Expanded >= 840dp only; Medium tablets keep 2 clean panes)
+                                if (isExpandedTablet && showTabletSidecar) {
                                     VerticalDivider(color = radioColors.borderHairline)
                                     TabletCockpitSidecar(
                                         controller = controller,
@@ -853,28 +901,28 @@ private fun ContextualModeHelpSheet(
     val tips = remember(modeId) {
         when (modeId) {
             0 -> listOf(
-                "Toque simple en el Waterfall fija RX; pulsación larga fija TX; arrastrar horizontalmente sintoniza con lupa.",
-                "Activa 'Hold TX' para mantener tu hueco limpio en pileups sin saltar a la frecuencia del DX.",
-                "Reloj: FT8 tolera ±1000 ms, FT4 ±500 ms y FT2 ±200 ms. Pulsa los LEDs C·A·R·S arriba si alguno está en ámbar."
+                "Toca la cascada para fijar la frecuencia RX. Mantén pulsado para fijar TX. Arrastra en horizontal para ajustar con lupa.",
+                "Activa Hold TX para mantener libre tu canal de transmisión en pile-ups sin saltar sobre el corresponsal DX.",
+                "Tolerancia de reloj UTC: FT8 ±1,0 s, FT4 ±0,5 s, FT2 ±0,2 s. Si el LED C está en ámbar, abre Doctor y sincroniza."
             )
             1 -> listOf(
-                "En Icom IC-7300/7100 el modo Auto dispara memorias CI-V 0x28 nativas; en mcHF o sin CAT reproduce WAV Oboe 48 kHz.",
-                "Teclas F1–F8 en teclado físico de tablet disparan los 8 bancos; ESC o Volumen Abajo abortan TX en <15 ms.",
-                "Mantén el interruptor en 'AIRE SEGURO' durante concursos para evitar sobrescribir memorias por accidente."
+                "En Icom IC-7300/7100, el modo Automático dispara memorias CI-V 0x28 nativas. En mcHF o sin CAT reproduce WAV Oboe a 48 kHz.",
+                "En teclado físico de tablet, F1–F8 disparan los 8 bancos. ESC o Volumen Abajo cortan la transmisión en menos de 15 ms.",
+                "Mantén el seguro en AIRE SEGURO durante concursos para impedir grabaciones accidentales."
             )
             2 -> listOf(
-                "El Radar Polar muestra el arco completo AOS→TCA→LOS del siguiente pase visible.",
-                "QO-100 aplica automáticamente LNB 9750 MHz y transverter 432 MHz al pulsar Sintonizar CAT.",
-                "Respeta siempre el aviso rojo de ECLIPSE en AO-91 para proteger las baterías del satélite."
+                "El radar polar muestra el arco AOS-TCA-LOS del próximo pase visible.",
+                "Al seleccionar QO-100, OmniShack aplica desplazamiento LNB de 9750 MHz y transverter de 432 MHz al sintonizar por CAT.",
+                "No transmitas en AO-91 cuando el indicador rojo muestre ECLIPSE."
             )
             6 -> listOf(
-                "145.800 MHz (ISS) usa PD120 automáticamente con Auto-VIS.",
-                "Si la imagen aparece inclinada por deriva de reloj del móvil, desliza 'Corrección Slant' guiándote por las líneas verticales."
+                "La frecuencia 145,800 MHz (ISS) emplea modo PD120 con detección Auto-VIS.",
+                "Si la imagen aparece inclinada por deriva de reloj, ajusta el control Slant hasta alinear las barras verticales."
             )
             else -> listOf(
-                "Pulsa la banda o el VFO superior para abrir la Matriz de Bandas IC-7300 o teclear una frecuencia en kHz.",
-                "La tecla física Volumen Abajo corta el PTT de inmediato en cualquier pantalla (protección contra RFI).",
-                "Usa el Modo Bolsillo (candado arriba) en portátil para bloquear toques accidentales durante 2 segundos."
+                "Toca la banda o el VFO superior para abrir la matriz de bandas o escribir una frecuencia directa en kHz.",
+                "Pulsa la tecla física Volumen Abajo para cortar el PTT de inmediato en cualquier pantalla.",
+                "Activa el Modo Bolsillo (candado superior) en portátil para bloquear toques accidentales."
             )
         }
     }
@@ -1147,7 +1195,7 @@ private fun RadioAudioSettingsScreen(
                     value = callInput,
                     onValueChange = {
                         callInput = it.uppercase()
-                        controller.ftDriver.onCommand(ModeCommand.UpdateStation(callInput, gridInput))
+                        controller.updateStationIdentity(callInput, gridInput)
                     },
                     label = { Text("Mi Indicativo") },
                     singleLine = true,
@@ -1157,7 +1205,7 @@ private fun RadioAudioSettingsScreen(
                     value = gridInput,
                     onValueChange = {
                         gridInput = it.uppercase()
-                        controller.ftDriver.onCommand(ModeCommand.UpdateStation(callInput, gridInput))
+                        controller.updateStationIdentity(callInput, gridInput)
                     },
                     label = { Text("Grid (4/6)") },
                     singleLine = true,
@@ -1261,16 +1309,6 @@ private fun RadioAudioSettingsScreen(
                             }
                         }
                     }
-                }
-            }
-            Text("Velocidad CAT / CI-V Turbo (IC-7300 Firmware Mod hasta 921.6k)", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                listOf(0 to "Auto", 19200 to "19.2k", 38400 to "38.4k", 115200 to "115.2k", 230400 to "230.4k", 460800 to "460.8k", 921600 to "921.6k").forEach { (bps, lbl) ->
-                    FilterChip(
-                        selected = customBaudOverride == bps,
-                        onClick = { controller.setCustomBaudRateOverride(bps) },
-                        label = { Text(lbl, fontSize = 10.sp) }
-                    )
                 }
             }
         }
@@ -1408,12 +1446,27 @@ private fun RadioAudioSettingsScreen(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 AudioChannelSelection.entries.forEach { ch ->
                     FilterChip(
                         selected = audioConfig.rxChannel == ch,
                         onClick = { controller.updateAudioConfig(audioConfig.copy(rxChannel = ch)) },
-                        label = { Text("RX ${ch.name}", fontSize = 11.sp) }
+                        label = { Text("RX ${ch.name}", fontSize = 10.sp, maxLines = 1, softWrap = false) }
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AudioChannelSelection.entries.forEach { ch ->
+                    FilterChip(
+                        selected = audioConfig.txChannel == ch,
+                        onClick = { controller.updateAudioConfig(audioConfig.copy(txChannel = ch)) },
+                        label = { Text("TX ${ch.name}", fontSize = 10.sp, maxLines = 1, softWrap = false) }
                     )
                 }
             }
