@@ -165,4 +165,31 @@ class SatelliteSuiteTest {
             t.join(1_000)
         }
     }
+
+    @Test
+    fun hamsAtRoverAlertsFlagNewVuccGridAndAmsatStatusSummarizesHealth() {
+        val mockServer = okhttp3.mockwebserver.MockWebServer()
+        mockServer.start()
+        try {
+            val payload = """
+                [
+                  {"id":"1","callsign":"EA2OY/P","sat_name":"RS-44","grids":["IN83","IN93"],"mode":"SSB","comment":"Rover gridline!"}
+                ]
+            """.trimIndent()
+            mockServer.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(200).setBody(payload))
+
+            val client = SatelliteLiveFeedsClient()
+            val alerts = client.fetchHamsAtAlerts(mockServer.url("/api/alerts").toString())
+            assertThat(alerts).hasSize(1)
+            assertThat(alerts.first().hasNewVuccGrid(setOf("IN92", "IN83"))).isTrue() // IN93 is NEW VUCC!
+            assertThat(alerts.first().hasNewVuccGrid(setOf("IN83", "IN93"))).isFalse()
+
+            val active = client.summarizeAmsatStatus("RS-44", listOf("ACTIVE", "Transponder/Repeater active"))
+            assertThat(active.health).isEqualTo(AmsatSatHealth.ACTIVE)
+            val intermittent = client.summarizeAmsatStatus("AO-91", listOf("ACTIVE", "Not heard"))
+            assertThat(intermittent.health).isEqualTo(AmsatSatHealth.INTERMITTENT)
+        } finally {
+            mockServer.shutdown()
+        }
+    }
 }

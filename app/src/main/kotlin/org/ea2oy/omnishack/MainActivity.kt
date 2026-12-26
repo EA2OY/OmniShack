@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +40,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -85,6 +89,7 @@ import org.ea2oy.omnishack.modes.api.ModeCommand
 import org.ea2oy.omnishack.modes.ft.FtModeRenderer
 import org.ea2oy.omnishack.modes.hfclassic.HfClassicScreen
 import org.ea2oy.omnishack.modes.js8.Js8ChatScreen
+import org.ea2oy.omnishack.modes.sstv.SstvScreen
 import org.ea2oy.omnishack.modes.voicekeyer.VoiceKeyerScreen
 import org.ea2oy.omnishack.service.RadioForegroundService
 
@@ -129,6 +134,7 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         controller = OmniShackController(applicationContext)
         RadioForegroundService.start(this)
@@ -299,44 +305,32 @@ private fun OmniShackRootScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                Column {
-                    HealthTrafficLightsBar(
-                        clockStatus = clockStatus,
-                        audioTelemetry = audioTelemetry,
-                        rigTelemetry = rigTelemetry,
-                        maxAllowedClockMs = ftState.activeMode.maxClockErrorMs,
-                        batteryOptimizationOk = controller.isBatteryOptimizationIgnored(),
-                        onOpenDoctor = { activeNavTab = 3 },
-                        onStopTxEmergency = { controller.emergencyStopTx() }
-                    )
-                    StationMetersBar(rigTelemetry = rigTelemetry, audioTelemetry = audioTelemetry)
-                }
-            },
-            bottomBar = {
-                NavigationBar {
-                    NavigationBarItem(
+    val useTabletRail = widthSizeClass == WindowWidthSizeClass.Expanded
+
+    Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Adaptive NavigationRail for large tablets (e.g. Honor MagicPad 4 3000x1920 landscape)
+            if (useTabletRail) {
+                NavigationRail {
+                    NavigationRailItem(
                         selected = activeNavTab == 0,
                         onClick = { activeNavTab = 0 },
-                        icon = { Text("FT", fontWeight = FontWeight.Bold) },
+                        icon = { Text("TRX", fontWeight = FontWeight.Bold) },
                         label = { Text("Operar", fontSize = 11.sp) }
                     )
-                    NavigationBarItem(
+                    NavigationRailItem(
                         selected = activeNavTab == 1,
                         onClick = { activeNavTab = 1 },
                         icon = { Text("LOG", fontWeight = FontWeight.Bold) },
-                        label = { Text("Logbook", fontSize = 11.sp) }
+                        label = { Text("Log/QSL", fontSize = 11.sp) }
                     )
-                    NavigationBarItem(
+                    NavigationRailItem(
                         selected = activeNavTab == 2,
                         onClick = { activeNavTab = 2 },
                         icon = { Text("RIG", fontWeight = FontWeight.Bold) },
-                        label = { Text("Radio/Audio", fontSize = 11.sp) }
+                        label = { Text("Radio", fontSize = 11.sp) }
                     )
-                    NavigationBarItem(
+                    NavigationRailItem(
                         selected = activeNavTab == 3,
                         onClick = { activeNavTab = 3 },
                         icon = { Text("?", fontWeight = FontWeight.Bold) },
@@ -344,7 +338,55 @@ private fun OmniShackRootScreen(
                     )
                 }
             }
-        ) { innerPadding ->
+
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    Column {
+                        HealthTrafficLightsBar(
+                            clockStatus = clockStatus,
+                            audioTelemetry = audioTelemetry,
+                            rigTelemetry = rigTelemetry,
+                            maxAllowedClockMs = ftState.activeMode.maxClockErrorMs,
+                            batteryOptimizationOk = controller.isBatteryOptimizationIgnored(),
+                            onOpenDoctor = { activeNavTab = 3 },
+                            onStopTxEmergency = { controller.emergencyStopTx() }
+                        )
+                        StationMetersBar(rigTelemetry = rigTelemetry, audioTelemetry = audioTelemetry)
+                    }
+                },
+                bottomBar = {
+                    if (!useTabletRail) {
+                        NavigationBar {
+                            NavigationBarItem(
+                                selected = activeNavTab == 0,
+                                onClick = { activeNavTab = 0 },
+                                icon = { Text("TRX", fontWeight = FontWeight.Bold) },
+                                label = { Text("Operar", fontSize = 11.sp) }
+                            )
+                            NavigationBarItem(
+                                selected = activeNavTab == 1,
+                                onClick = { activeNavTab = 1 },
+                                icon = { Text("LOG", fontWeight = FontWeight.Bold) },
+                                label = { Text("Logbook", fontSize = 11.sp) }
+                            )
+                            NavigationBarItem(
+                                selected = activeNavTab == 2,
+                                onClick = { activeNavTab = 2 },
+                                icon = { Text("RIG", fontWeight = FontWeight.Bold) },
+                                label = { Text("Radio/Audio", fontSize = 11.sp) }
+                            )
+                            NavigationBarItem(
+                                selected = activeNavTab == 3,
+                                onClick = { activeNavTab = 3 },
+                                icon = { Text("?", fontWeight = FontWeight.Bold) },
+                                label = { Text("Ayuda", fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+            ) { innerPadding ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -390,6 +432,11 @@ private fun OmniShackRootScreen(
                                 onClick = { activeOperateSubTab = 5 },
                                 label = { Text("PSK/RTTY/CW", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                             )
+                            FilterChip(
+                                selected = activeOperateSubTab == 6,
+                                onClick = { activeOperateSubTab = 6 },
+                                label = { Text("SSTV / ISS", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            )
                             listOf(Band.B80M, Band.B40M, Band.B30M, Band.B20M, Band.B17M, Band.B15M, Band.B10M, Band.B6M, Band.B2M)
                                 .forEach { band ->
                                     val selected = rigTelemetry.currentBand == band
@@ -406,7 +453,14 @@ private fun OmniShackRootScreen(
                             )
                         }
 
-                        if (activeOperateSubTab == 5) {
+                        if (activeOperateSubTab == 6) {
+                            SstvScreen(
+                                myCallsign = ftState.myCallsign,
+                                myGrid = ftState.myGrid,
+                                onTuneSstvFreqHz = { hz -> controller.tuneFrequencyDirectHz(hz) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else if (activeOperateSubTab == 5) {
                             HfClassicScreen(
                                 myCallsign = ftState.myCallsign,
                                 myGrid = ftState.myGrid,
@@ -494,6 +548,7 @@ private fun OmniShackRootScreen(
                     )
                 }
             }
+        }
         }
 
         // Pocket Touch Lock Overlay (UX-MICROFEATURES-AND-HELP-SPEC §3.B)
