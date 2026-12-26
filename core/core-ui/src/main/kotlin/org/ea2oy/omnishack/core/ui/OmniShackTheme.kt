@@ -1,39 +1,225 @@
 package org.ea2oy.omnishack.core.ui
 
+import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import org.ea2oy.omnishack.core.model.OmniThemeMode
 
 /**
- * 5 official OmniShack themes (ADR-008 & ADR-011):
- * - ICOM_CONSOLE: IC-7300 / Fénix inspired deep blue-black + crisp cyan/amber instrument contrast
- * - AMOLED_DARK: True #000000 battery-saving OLED theme
- * - LIGHT: Clean daytime theme
- * - PURE_SUN_CONTRAST: Stark white/black zero-gray palette for direct sunlight in POTA/SOTA
- * - RED_NIGHT: Night-vision preserving monochrome red/black palette
+ * Semantic Radio Instrument Colors synced across all 5 OmniShack themes (Carbon HMI Redesign §3.1).
+ * Eliminates hardcoded RGB values so RED_NIGHT preserves scotopic vision and PURE_SUN stays readable in direct sun.
  */
+@Immutable
+data class OmniRadioSemanticColors(
+    val bgCanvas: Color,
+    val surfacePanel: Color,
+    val surfaceElevated: Color,
+    val borderHairline: Color,
+    val vfoPrimaryText: Color,
+    val vfoAccentCyan: Color,
+    val txActiveRed: Color,
+    val txArmedAmber: Color,
+    val rxGreen: Color,
+    val cqBg: Color,
+    val cqAccent: Color,
+    val directedBg: Color,
+    val directedAccent: Color,
+    val newDxccBg: Color,
+    val newDxccAccent: Color,
+    val portableBg: Color,
+    val portableAccent: Color,
+    val workedBeforeText: Color,
+    val spectrumFillTop: Color,
+    val spectrumPeakLine: Color
+)
+
+private val IcomRadioColors = OmniRadioSemanticColors(
+    bgCanvas = Color(0xFF040810),
+    surfacePanel = Color(0xFF0B1320),
+    surfaceElevated = Color(0xFF121F33),
+    borderHairline = Color(0xFF1E3350),
+    vfoPrimaryText = Color(0xFFF0F7FF),
+    vfoAccentCyan = Color(0xFF38BDF8),
+    txActiveRed = Color(0xFFEF4444),
+    txArmedAmber = Color(0xFFF59E0B),
+    rxGreen = Color(0xFF22C55E),
+    cqBg = Color(0xFF092E1E),
+    cqAccent = Color(0xFF22C55E),
+    directedBg = Color(0xFF3B0D11),
+    directedAccent = Color(0xFFFCA5A5),
+    newDxccBg = Color(0xFF2E1045),
+    newDxccAccent = Color(0xFFE879F9),
+    portableBg = Color(0xFF0F2942),
+    portableAccent = Color(0xFF38BDF8),
+    workedBeforeText = Color(0xFF526A87),
+    spectrumFillTop = Color(0xFF38BDF8),
+    spectrumPeakLine = Color(0xFFF59E0B)
+)
+
+private val AmoledRadioColors = IcomRadioColors.copy(
+    bgCanvas = Color(0xFF000000),
+    surfacePanel = Color(0xFF070A0F),
+    surfaceElevated = Color(0xFF101620),
+    borderHairline = Color(0xFF1E293B),
+    vfoPrimaryText = Color(0xFFFFFFFF),
+    vfoAccentCyan = Color(0xFF60A5FA),
+    cqBg = Color(0xFF062417),
+    cqAccent = Color(0xFF34D399)
+)
+
+private val LightRadioColors = OmniRadioSemanticColors(
+    bgCanvas = Color(0xFFF1F5F9),
+    surfacePanel = Color(0xFFFFFFFF),
+    surfaceElevated = Color(0xFFE2E8F0),
+    borderHairline = Color(0xFFCBD5E1),
+    vfoPrimaryText = Color(0xFF0F172A),
+    vfoAccentCyan = Color(0xFF0284C7),
+    txActiveRed = Color(0xFFDC2626),
+    txArmedAmber = Color(0xFFD97706),
+    rxGreen = Color(0xFF15803D),
+    cqBg = Color(0xFFDCFCE7),
+    cqAccent = Color(0xFF15803D),
+    directedBg = Color(0xFFFEE2E2),
+    directedAccent = Color(0xFFB91C1C),
+    newDxccBg = Color(0xFFFAE8FF),
+    newDxccAccent = Color(0xFF86198F),
+    portableBg = Color(0xFFE0F2FE),
+    portableAccent = Color(0xFF0369A1),
+    workedBeforeText = Color(0xFF64748B),
+    spectrumFillTop = Color(0xFF0284C7),
+    spectrumPeakLine = Color(0xFFD97706)
+)
+
+private val PureSunRadioColors = OmniRadioSemanticColors(
+    bgCanvas = Color(0xFFFFFFFF),
+    surfacePanel = Color(0xFFFFFFFF),
+    surfaceElevated = Color(0xFFF0F0F0),
+    borderHairline = Color(0xFF000000),
+    vfoPrimaryText = Color(0xFF000000),
+    vfoAccentCyan = Color(0xFF0033AA),
+    txActiveRed = Color(0xFFCC0000),
+    txArmedAmber = Color(0xFF994400),
+    rxGreen = Color(0xFF006600),
+    cqBg = Color(0xFFE6FFE6),
+    cqAccent = Color(0xFF005500),
+    directedBg = Color(0xFF000000),
+    directedAccent = Color(0xFFFFFFFF),
+    newDxccBg = Color(0xFFFFF0CC),
+    newDxccAccent = Color(0xFF660066),
+    portableBg = Color(0xFFE6F0FF),
+    portableAccent = Color(0xFF002288),
+    workedBeforeText = Color(0xFF555555),
+    spectrumFillTop = Color(0xFF0033AA),
+    spectrumPeakLine = Color(0xFFCC0000)
+)
+
+private val RedNightRadioColors = OmniRadioSemanticColors(
+    bgCanvas = Color(0xFF000000),
+    surfacePanel = Color(0xFF0C0000),
+    surfaceElevated = Color(0xFF180303),
+    borderHairline = Color(0xFF3D0A0A),
+    vfoPrimaryText = Color(0xFFFF4D4D),
+    vfoAccentCyan = Color(0xFFFF5252),
+    txActiveRed = Color(0xFFFF1744),
+    txArmedAmber = Color(0xFFCC3300),
+    rxGreen = Color(0xFFFF6E40),
+    cqBg = Color(0xFF1F0404),
+    cqAccent = Color(0xFFFF6E40),
+    directedBg = Color(0xFF380000),
+    directedAccent = Color(0xFFFF8A80),
+    newDxccBg = Color(0xFF260505),
+    newDxccAccent = Color(0xFFFF5252),
+    portableBg = Color(0xFF1A0505),
+    portableAccent = Color(0xFFDD2C00),
+    workedBeforeText = Color(0xFF7A1C1C),
+    spectrumFillTop = Color(0xFFFF3B30),
+    spectrumPeakLine = Color(0xFFFF8A80)
+)
+
+val LocalOmniRadioColors = staticCompositionLocalOf { IcomRadioColors }
+
+/**
+ * Tabular + slashed-zero instrument typography so live readouts never jitter horizontally.
+ */
+object OmniInstrumentTextStyles {
+    val vfoMhz = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        letterSpacing = (-0.5).sp,
+        fontFeatureSettings = "tnum, zero"
+    )
+    val vfoSubHz = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        fontFeatureSettings = "tnum, zero"
+    )
+    val telemetry = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        fontFeatureSettings = "tnum, zero"
+    )
+    val callsign = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 15.sp,
+        fontFeatureSettings = "tnum, zero"
+    )
+    val microLabel = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 10.sp,
+        letterSpacing = 0.5.sp
+    )
+}
+
+object OmniHaptics {
+    fun tick(view: View) {
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    fun confirm(view: View) {
+        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+    }
+
+    fun reject(view: View) {
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+    }
+}
+
 private val IcomConsoleColors = darkColorScheme(
-    primary = Color(0xFF38BDF8),        // Crisp Icom cyan
+    primary = Color(0xFF38BDF8),
     onPrimary = Color(0xFF001E2E),
     primaryContainer = Color(0xFF0B3553),
     onPrimaryContainer = Color(0xFFD0F0FF),
-    secondary = Color(0xFFF59E0B),      // Instrument amber (TX / S9+)
+    secondary = Color(0xFFF59E0B),
     onSecondary = Color(0xFF2B1700),
     secondaryContainer = Color(0xFF422800),
     onSecondaryContainer = Color(0xFFFFE1B0),
-    tertiary = Color(0xFF22C55E),       // RX / CQ green
+    tertiary = Color(0xFF22C55E),
     onTertiary = Color(0xFF00210B),
-    background = Color(0xFF070E18),     // Deep navy-black console
-    onBackground = Color(0xFFE6F1FF),
-    surface = Color(0xFF0D1726),
-    onSurface = Color(0xFFE6F1FF),
-    surfaceVariant = Color(0xFF15253B),
+    background = Color(0xFF040810),
+    onBackground = Color(0xFFF0F7FF),
+    surface = Color(0xFF0B1320),
+    onSurface = Color(0xFFF0F7FF),
+    surfaceVariant = Color(0xFF121F33),
     onSurfaceVariant = Color(0xFF9FB7D4),
-    error = Color(0xFFFF4D4F),
+    error = Color(0xFFEF4444),
     onError = Color(0xFFFFFFFF)
 )
 
@@ -47,23 +233,23 @@ private val AmoledDarkColors = darkColorScheme(
     tertiary = Color(0xFFFBBF24),
     background = Color(0xFF000000),
     onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF090D12),
+    surface = Color(0xFF070A0F),
     onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF141B24),
+    surfaceVariant = Color(0xFF101620),
     onSurfaceVariant = Color(0xFF94A3B8),
     error = Color(0xFFEF4444),
     onError = Color(0xFFFFFFFF)
 )
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF0369A1),
+    primary = Color(0xFF0284C7),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFE0F2FE),
     onPrimaryContainer = Color(0xFF0C4A6E),
     secondary = Color(0xFFD97706),
     onSecondary = Color(0xFFFFFFFF),
     tertiary = Color(0xFF15803D),
-    background = Color(0xFFF8FAFC),
+    background = Color(0xFFF1F5F9),
     onBackground = Color(0xFF0F172A),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF0F172A),
@@ -78,14 +264,14 @@ private val PureSunContrastColors = lightColorScheme(
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFE5E5E5),
     onPrimaryContainer = Color(0xFF000000),
-    secondary = Color(0xFF0044CC),
+    secondary = Color(0xFF0033AA),
     onSecondary = Color(0xFFFFFFFF),
     tertiary = Color(0xFF006600),
     background = Color(0xFFFFFFFF),
     onBackground = Color(0xFF000000),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF000000),
-    surfaceVariant = Color(0xFFEEEEEE),
+    surfaceVariant = Color(0xFFF0F0F0),
     onSurfaceVariant = Color(0xFF000000),
     error = Color(0xFFCC0000),
     onError = Color(0xFFFFFFFF)
@@ -100,13 +286,19 @@ private val RedNightColors = darkColorScheme(
     onSecondary = Color(0xFF000000),
     tertiary = Color(0xFFFF6E40),
     background = Color(0xFF000000),
-    onBackground = Color(0xFFFF5252),
-    surface = Color(0xFF0D0000),
-    onSurface = Color(0xFFFF5252),
-    surfaceVariant = Color(0xFF1F0505),
+    onBackground = Color(0xFFFF4D4D),
+    surface = Color(0xFF0C0000),
+    onSurface = Color(0xFFFF4D4D),
+    surfaceVariant = Color(0xFF180303),
     onSurfaceVariant = Color(0xFFCC3333),
     error = Color(0xFFFF1744),
     onError = Color(0xFF000000)
+)
+
+private val OmniTypography = Typography(
+    titleMedium = TextStyle(fontWeight = FontWeight.Bold, fontSize = 15.sp, fontFeatureSettings = "tnum"),
+    bodyMedium = TextStyle(fontSize = 13.sp, fontFeatureSettings = "tnum"),
+    labelMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 11.sp, fontFeatureSettings = "tnum")
 )
 
 fun colorSchemeFor(mode: OmniThemeMode): ColorScheme = when (mode) {
@@ -117,13 +309,24 @@ fun colorSchemeFor(mode: OmniThemeMode): ColorScheme = when (mode) {
     OmniThemeMode.RED_NIGHT -> RedNightColors
 }
 
+fun radioColorsFor(mode: OmniThemeMode): OmniRadioSemanticColors = when (mode) {
+    OmniThemeMode.ICOM_CONSOLE -> IcomRadioColors
+    OmniThemeMode.AMOLED_DARK -> AmoledRadioColors
+    OmniThemeMode.LIGHT -> LightRadioColors
+    OmniThemeMode.PURE_SUN_CONTRAST -> PureSunRadioColors
+    OmniThemeMode.RED_NIGHT -> RedNightRadioColors
+}
+
 @Composable
 fun OmniShackTheme(
     themeMode: OmniThemeMode = OmniThemeMode.ICOM_CONSOLE,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = colorSchemeFor(themeMode),
-        content = content
-    )
+    CompositionLocalProvider(LocalOmniRadioColors provides radioColorsFor(themeMode)) {
+        MaterialTheme(
+            colorScheme = colorSchemeFor(themeMode),
+            typography = OmniTypography,
+            content = content
+        )
+    }
 }

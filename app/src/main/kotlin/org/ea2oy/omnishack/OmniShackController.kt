@@ -67,7 +67,7 @@ class OmniShackController(private val appContext: Context) {
     val rigController = RigController(scope)
     val audioEngine = OmniAudioEngine(appContext)
     val dspEngine = OmniDspEngine()
-    val waterfallStore = WaterfallBitmapStore(widthBins = 256, heightRows = 96)
+    val waterfallStore = WaterfallBitmapStore(widthBins = 512, heightRows = 144)
     val qsoDraftBus = QsoDraftBus()
 
     val ctyDb: CtyDatDatabase? = runCatching { CtyDatDatabase.loadBundled() }.getOrNull()
@@ -264,6 +264,16 @@ class OmniShackController(private val appContext: Context) {
 
     fun tuneFrequencyDirectHz(freqHz: Long) {
         scope.launch { rigController.setFrequencyHz(freqHz) }
+    }
+
+    fun tuneDirectKhz(khz: Double) {
+        if (khz > 0.0) {
+            tuneFrequencyDirectHz((khz * 1_000.0).toLong())
+        }
+    }
+
+    fun fixSidebandToUsbData() {
+        scope.launch { rigController.setModulation(RigModulation.USB_DATA) }
     }
 
     fun selectBand(band: Band) {

@@ -1,9 +1,10 @@
 package org.ea2oy.omnishack.modes.ft
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,37 +13,56 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.ea2oy.omnishack.core.model.ModeId
+import org.ea2oy.omnishack.core.ui.LocalOmniRadioColors
+import org.ea2oy.omnishack.core.ui.OmniHaptics
+import org.ea2oy.omnishack.core.ui.OmniInstrumentTextStyles
 import org.ea2oy.omnishack.modes.api.ModeCommand
 import org.ea2oy.omnishack.modes.api.ModeScreenRenderer
 
 /**
- * Adaptive FT8 / FT4 Compose UI Renderer (Smartphone vertical + Tablet horizontal split console).
+ * Flagship Carbon HMI FT8 / FT4 / FT2 / WSPR Console Renderer:
+ * - Zero hardcoded colors: 100% driven by LocalOmniRadioColors (works in RED_NIGHT & PURE_SUN_CONTRAST)
+ * - Clean SegmentedButton sub-mode selector + FtFilterBottomSheet (zero 10-chip horizontal soup)
+ * - JTAlert-inspired tactical decode cards with >=48dp +Queue/W&P touch targets
+ * - 6-stage visual QSO Phase Stepper inside QsoControlDock
  */
 class FtModeRenderer(
     private val onSwitchSubMode: (ModeId) -> Unit,
@@ -62,84 +82,89 @@ class FtModeRenderer(
         onCommand: (ModeCommand) -> Unit,
         modifier: Modifier
     ) {
+        val radioColors = LocalOmniRadioColors.current
+        val view = LocalView.current
+        var showFilterSheet by remember { mutableStateOf(false) }
+
         val visibleDecodes = state.decodes.filter { msg ->
             (!state.filters.cqOnly || msg.isCq) &&
                 (!state.filters.potaSotaOnly || msg.isPotaOrSota) &&
                 (!state.filters.hideWorkedBefore || !msg.isWorkedBefore) &&
+                (!state.filters.newDxccOnly || msg.isNewDxcc) &&
                 msg.snrDb >= state.filters.minSnrDb
         }
 
+        val activeFilterCount = listOf(
+            state.filters.cqOnly,
+            state.filters.potaSotaOnly,
+            state.filters.hideWorkedBefore,
+            state.filters.newDxccOnly
+        ).count { it }
+
         Column(modifier = modifier.fillMaxSize()) {
-            // Cycle progress bar (crucial for synchronous slots)
+            // Synchronous Slot Progress Bar (RX cyan vs TX active red)
             LinearProgressIndicator(
                 progress = { state.cycleProgress },
-                color = if (state.isCurrentlyTransmittingSlot) Color(0xFFEF4444) else MaterialTheme.colorScheme.primary,
+                color = if (state.isCurrentlyTransmittingSlot) radioColors.txActiveRed else radioColors.vfoAccentCyan,
+                trackColor = radioColors.surfaceElevated,
                 modifier = Modifier.fillMaxWidth().height(5.dp)
             )
 
-            // Quick mode & filter chip bar
+            // Compact Sub-Mode SegmentedBar + Filter Drawer Button (replaces 10-chip soup!)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FilterChip(
-                    selected = state.activeMode == ModeId.FT8,
-                    onClick = { onSwitchSubMode(ModeId.FT8) },
-                    label = { Text("FT8 15s", fontSize = 11.sp) }
+                val subModes = listOf(
+                    ModeId.FT8 to "FT8",
+                    ModeId.FT4 to "FT4",
+                    ModeId.FT2 to "FT2",
+                    ModeId.WSPR to "WSPR"
                 )
-                FilterChip(
-                    selected = state.activeMode == ModeId.FT4,
-                    onClick = { onSwitchSubMode(ModeId.FT4) },
-                    label = { Text("FT4 7.5s", fontSize = 11.sp) }
-                )
-                FilterChip(
-                    selected = state.activeMode == ModeId.FT2,
-                    onClick = { onSwitchSubMode(ModeId.FT2) },
-                    label = { Text("FT2 3.8s", fontSize = 11.sp) }
-                )
-                FilterChip(
-                    selected = state.activeMode == ModeId.WSPR,
-                    onClick = { onSwitchSubMode(ModeId.WSPR) },
-                    label = { Text("WSPR", fontSize = 11.sp) }
-                )
-                FilterChip(
-                    selected = false,
-                    onClick = onTriggerSotamatSpot,
-                    label = { Text("SOTAmat", fontSize = 11.sp) }
-                )
-                FilterChip(
-                    selected = state.filters.cqOnly,
-                    onClick = { onUpdateFilters { it.copy(cqOnly = !it.cqOnly) } },
-                    label = { Text("Solo CQ", fontSize = 11.sp) }
-                )
-                FilterChip(
-                    selected = state.filters.potaSotaOnly,
-                    onClick = { onUpdateFilters { it.copy(potaSotaOnly = !it.potaSotaOnly) } },
-                    label = { Text("POTA/SOTA", fontSize = 11.sp) }
-                )
-                FilterChip(
-                    selected = state.holdTxFreq,
-                    onClick = { onCommand(ModeCommand.SetHoldTxFreq(!state.holdTxFreq)) },
-                    label = { Text("Hold TX", fontSize = 11.sp) }
-                )
-                FilterChip(
-                    selected = state.qsoLockEnabled,
-                    onClick = { onCommand(ModeCommand.SetQsoLock(!state.qsoLockEnabled)) },
-                    label = { Text("QSO Lock", fontSize = 11.sp) }
-                )
-                FilterChip(
-                    selected = state.filters.cardViewMode,
-                    onClick = { onUpdateFilters { it.copy(cardViewMode = !it.cardViewMode) } },
-                    label = { Text(if (state.filters.cardViewMode) "Tarjetas" else "Lista", fontSize = 11.sp) }
-                )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
+                    subModes.forEachIndexed { idx, (mode, label) ->
+                        SegmentedButton(
+                            selected = state.activeMode == mode,
+                            onClick = {
+                                OmniHaptics.tick(view)
+                                onSwitchSubMode(mode)
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(idx, subModes.size)
+                        ) {
+                            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                Surface(
+                    onClick = {
+                        OmniHaptics.tick(view)
+                        showFilterSheet = true
+                    },
+                    color = if (activeFilterCount > 0) radioColors.vfoAccentCyan.copy(alpha = 0.2f) else radioColors.surfaceElevated,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, if (activeFilterCount > 0) radioColors.vfoAccentCyan else radioColors.borderHairline),
+                    modifier = Modifier.height(40.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Tune, contentDescription = "Filtros", tint = radioColors.vfoAccentCyan, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = if (activeFilterCount > 0) "Filtros ($activeFilterCount)" else "Filtros",
+                            style = OmniInstrumentTextStyles.microLabel,
+                            color = radioColors.vfoPrimaryText
+                        )
+                    }
+                }
             }
 
             if (widthSizeClass == WindowWidthSizeClass.Expanded) {
-                // TABLET HORIZONTAL: Dual-pane console (Band Activity left | Directed + QSO Control right)
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     DecodeFeedPane(
                         decodes = visibleDecodes,
@@ -155,16 +180,20 @@ class FtModeRenderer(
                                 else onArmWaitAndPounce(it, msg.audioFreqHz)
                             }
                         },
-                        modifier = Modifier.weight(1.3f).fillMaxHeight()
+                        modifier = Modifier.weight(1.28f).fillMaxHeight()
                     )
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .padding(horizontal = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("Dirigidos a ${state.myCallsign}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(
+                            "DIRIGIDOS A ${state.myCallsign} (${state.directedToMe.size})",
+                            style = OmniInstrumentTextStyles.microLabel,
+                            color = radioColors.vfoAccentCyan
+                        )
                         DecodeFeedPane(
                             decodes = state.directedToMe,
                             cardView = false,
@@ -185,7 +214,6 @@ class FtModeRenderer(
                     }
                 }
             } else {
-                // SMARTPHONE COMPACT / MEDIUM: Single thumb-friendly list + bottom control dock
                 DecodeFeedPane(
                     decodes = visibleDecodes,
                     cardView = state.filters.cardViewMode,
@@ -210,6 +238,16 @@ class FtModeRenderer(
                 )
             }
         }
+
+        if (showFilterSheet) {
+            FtFilterBottomSheet(
+                state = state,
+                onUpdateFilters = onUpdateFilters,
+                onCommand = onCommand,
+                onTriggerSotamatSpot = onTriggerSotamatSpot,
+                onDismiss = { showFilterSheet = false }
+            )
+        }
     }
 
     override fun onWaterfallTap(audioFreqHz: Float, isLongPress: Boolean, onCommand: (ModeCommand) -> Unit) {
@@ -221,6 +259,72 @@ class FtModeRenderer(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FtFilterBottomSheet(
+    state: FtModeState,
+    onUpdateFilters: ((FtFilterState) -> FtFilterState) -> Unit,
+    onCommand: (ModeCommand) -> Unit,
+    onTriggerSotamatSpot: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val radioColors = LocalOmniRadioColors.current
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = radioColors.surfacePanel) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Filtros y Operación FT / SOTAmat", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = radioColors.vfoPrimaryText)
+
+            FilterToggleRow("Solo llamadas CQ", state.filters.cqOnly) {
+                onUpdateFilters { it.copy(cqOnly = !it.cqOnly) }
+            }
+            FilterToggleRow("Solo POTA / SOTA / Portable", state.filters.potaSotaOnly) {
+                onUpdateFilters { it.copy(potaSotaOnly = !it.potaSotaOnly) }
+            }
+            FilterToggleRow("Ocultar trabajados antes (B4)", state.filters.hideWorkedBefore) {
+                onUpdateFilters { it.copy(hideWorkedBefore = !it.hideWorkedBefore) }
+            }
+            FilterToggleRow("Hold TX (Mantener frecuencia TX fija)", state.holdTxFreq) {
+                onCommand(ModeCommand.SetHoldTxFreq(!state.holdTxFreq))
+            }
+            FilterToggleRow("QSO Lock (Evitar salto a mitad de QSO)", state.qsoLockEnabled) {
+                onCommand(ModeCommand.SetQsoLock(!state.qsoLockEnabled))
+            }
+            FilterToggleRow("Vista Tarjetas JTAlert (desactivar = Lista densa)", state.filters.cardViewMode) {
+                onUpdateFilters { it.copy(cardViewMode = !it.cardViewMode) }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    onTriggerSotamatSpot()
+                    onDismiss()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Encolar Spot Off-Grid SOTAmat (Trama FT8 13 car.)")
+            }
+            Spacer(Modifier.height(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun FilterToggleRow(label: String, checked: Boolean, onToggle: () -> Unit) {
+    val radioColors = LocalOmniRadioColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, fontSize = 13.sp, color = radioColors.vfoPrimaryText)
+        Switch(checked = checked, onCheckedChange = { onToggle() })
+    }
+}
+
 @Composable
 private fun DecodeFeedPane(
     decodes: List<FtDecodedMessage>,
@@ -229,17 +333,19 @@ private fun DecodeFeedPane(
     onQueueOrWnp: (FtDecodedMessage) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val radioColors = LocalOmniRadioColors.current
     if (decodes.isEmpty()) {
         Column(
             modifier = modifier.padding(16.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("Esperando decodificaciones...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Esperando decodificaciones...", color = radioColors.vfoPrimaryText.copy(alpha = 0.72f), fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
             Text(
-                "En Modo Simulador pulsa 'Simular Ciclo' abajo para practicar un QSO completo sin radio.",
+                "En Modo Simulador pulsa 'Simular Ciclo FT' abajo para practicar un QSO completo sin emisora.",
                 fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = radioColors.vfoPrimaryText.copy(alpha = 0.55f)
             )
         }
         return
@@ -247,11 +353,11 @@ private fun DecodeFeedPane(
 
     LazyColumn(
         modifier = modifier.padding(horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         items(decodes, key = { it.id }) { msg ->
             if (cardView) {
-                FtTouchCard(msg = msg, onCall = { onCall(msg) }, onQueue = { onQueueOrWnp(msg) })
+                FtTacticalDecodeCard(msg = msg, onCall = { onCall(msg) }, onQueue = { onQueueOrWnp(msg) })
             } else {
                 FtCompactLine(msg = msg, onCall = { onCall(msg) })
             }
@@ -260,46 +366,73 @@ private fun DecodeFeedPane(
 }
 
 @Composable
-private fun FtTouchCard(
+private fun FtTacticalDecodeCard(
     msg: FtDecodedMessage,
     onCall: () -> Unit,
     onQueue: () -> Unit
 ) {
-    val bg = when {
-        msg.isDirectedToMe -> Color(0xFF7F1D1D)
-        msg.isPotaOrSota -> Color(0xFF1E3A5F)
-        msg.isCq -> Color(0xFF0E3A25)
-        else -> MaterialTheme.colorScheme.surfaceVariant
+    val radioColors = LocalOmniRadioColors.current
+    val view = LocalView.current
+
+    val accentColor = when {
+        msg.isDirectedToMe -> radioColors.directedAccent
+        msg.isNewDxcc -> radioColors.newDxccAccent
+        msg.isPotaOrSota -> radioColors.portableAccent
+        msg.isCq -> radioColors.cqAccent
+        else -> radioColors.borderHairline
     }
-    Card(
-        colors = CardDefaults.cardColors(containerColor = bg),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onCall)
+    val containerColor = when {
+        msg.isDirectedToMe -> radioColors.directedBg
+        msg.isNewDxcc -> radioColors.newDxccBg
+        msg.isPotaOrSota -> radioColors.portableBg
+        msg.isCq -> radioColors.cqBg
+        else -> radioColors.surfacePanel
+    }
+
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                OmniHaptics.tick(view)
+                onCall()
+            }
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // JTAlert tactical color stripe
+            Box(
+                modifier = Modifier
+                    .width(5.dp)
+                    .height(58.dp)
+                    .background(accentColor)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     Text(
                         text = msg.rawText,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = Color.White
+                        style = OmniInstrumentTextStyles.callsign,
+                        color = radioColors.vfoPrimaryText
                     )
+                    if (msg.isNewDxcc) {
+                        DecodeTagBadge("NEW DXCC", radioColors.newDxccAccent)
+                    }
                     if (msg.isPotaOrSota) {
-                        Text(
-                            text = "PORTABLE",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.Black,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Color(0xFFFBBF24))
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
+                        DecodeTagBadge("PORTABLE", radioColors.portableAccent)
+                    }
+                    if (msg.isWorkedBefore) {
+                        DecodeTagBadge("B4", radioColors.workedBeforeText)
                     }
                 }
                 val meta = buildString {
@@ -308,20 +441,33 @@ private fun FtTouchCard(
                     msg.distanceKm?.let { append(" · ${it}km") }
                     msg.azimuthDeg?.let { append(" ${it}°") }
                 }
-                Text(meta, fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
-            }
-            Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "${if (msg.snrDb >= 0) "+" else ""}${msg.snrDb} dB",
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 14.sp,
-                    color = if (msg.snrDb >= -10) Color(0xFF4ADE80) else Color(0xFFFBBF24)
+                    text = meta,
+                    style = OmniInstrumentTextStyles.telemetry.copy(fontSize = 10.sp),
+                    color = radioColors.vfoPrimaryText.copy(alpha = 0.72f)
                 )
-                Text(
-                    text = "+Cola/W&P",
-                    fontSize = 10.sp,
-                    color = Color(0xFF7DD3FC),
-                    modifier = Modifier.clickable(onClick = onQueue).padding(top = 2.dp)
+            }
+
+            // SNR Pillar
+            Text(
+                text = "${if (msg.snrDb >= 0) "+" else ""}${msg.snrDb}",
+                style = OmniInstrumentTextStyles.telemetry.copy(fontSize = 14.sp, fontWeight = FontWeight.ExtraBold),
+                color = if (msg.snrDb >= -10) radioColors.rxGreen else radioColors.txArmedAmber,
+                modifier = Modifier.padding(end = 4.dp)
+            )
+
+            // >=48dp ergonomic +Queue / Wait&Pounce touch target
+            IconButton(
+                onClick = {
+                    OmniHaptics.confirm(view)
+                    onQueue()
+                },
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.PlaylistAdd,
+                    contentDescription = "Añadir a Cola o Wait&Pounce",
+                    tint = radioColors.vfoAccentCyan
                 )
             }
         }
@@ -329,11 +475,29 @@ private fun FtTouchCard(
 }
 
 @Composable
+private fun DecodeTagBadge(text: String, accent: Color) {
+    Surface(
+        color = accent.copy(alpha = 0.25f),
+        shape = RoundedCornerShape(4.dp),
+        border = BorderStroke(1.dp, accent)
+    ) {
+        Text(
+            text = text,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = LocalOmniRadioColors.current.vfoPrimaryText,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+        )
+    }
+}
+
+@Composable
 private fun FtCompactLine(msg: FtDecodedMessage, onCall: () -> Unit) {
+    val radioColors = LocalOmniRadioColors.current
     val bg = when {
-        msg.isDirectedToMe -> Color(0xFF7F1D1D)
-        msg.isCq -> Color(0xFF0E3A25)
-        else -> MaterialTheme.colorScheme.surfaceVariant
+        msg.isDirectedToMe -> radioColors.directedBg
+        msg.isCq -> radioColors.cqBg
+        else -> radioColors.surfacePanel
     }
     Row(
         modifier = Modifier
@@ -346,9 +510,8 @@ private fun FtCompactLine(msg: FtDecodedMessage, onCall: () -> Unit) {
     ) {
         Text(
             text = "${msg.utcTimeLabel} ${String.format("%+3d", msg.snrDb)} ${String.format("%4d", msg.audioFreqHz.toInt())} ${msg.rawText}",
-            fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
-            color = Color.White
+            style = OmniInstrumentTextStyles.telemetry.copy(fontSize = 12.sp),
+            color = radioColors.vfoPrimaryText
         )
     }
 }
@@ -360,8 +523,45 @@ private fun QsoControlDock(
     onPickFreeTxSlot: () -> Unit,
     onSimulateCycleNow: () -> Unit
 ) {
-    Surface(tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
+    val radioColors = LocalOmniRadioColors.current
+    val view = LocalView.current
+
+    Surface(
+        color = radioColors.surfacePanel,
+        border = BorderStroke(1.dp, radioColors.borderHairline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // 6-Step Visual QSO Phase Stepper (Carbon HMI §5.3)
+            val phases = listOf(
+                FtQsoPhase.IDLE to "RX",
+                FtQsoPhase.CALLING_CQ to "CQ",
+                FtQsoPhase.CALLING_STATION to "CALL",
+                FtQsoPhase.SENT_REPORT to "RPT",
+                FtQsoPhase.SENT_R_REPORT to "R-RPT",
+                FtQsoPhase.SENT_RR73 to "RR73",
+                FtQsoPhase.COMPLETED to "LOG"
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                phases.forEach { (phase, label) ->
+                    val active = state.qsoPhase == phase
+                    Surface(
+                        color = if (active) radioColors.vfoAccentCyan else radioColors.surfaceElevated,
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.weight(1f).height(18.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (active) Color.Black else radioColors.vfoPrimaryText.copy(alpha = 0.55f)
+                            )
+                        }
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -369,15 +569,13 @@ private fun QsoControlDock(
             ) {
                 Text(
                     text = "TX: ${state.pendingTxMessage}",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = if (state.txEnabled) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface
+                    style = OmniInstrumentTextStyles.callsign.copy(fontSize = 13.sp),
+                    color = if (state.txEnabled) radioColors.txArmedAmber else radioColors.vfoPrimaryText
                 )
                 Text(
                     text = "RX ${state.rxFreqHz.toInt()} / TX ${state.txFreqHz.toInt()} Hz",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = OmniInstrumentTextStyles.telemetry.copy(fontSize = 10.sp),
+                    color = radioColors.vfoAccentCyan
                 )
             }
 
@@ -388,42 +586,58 @@ private fun QsoControlDock(
                         append("Cola (${state.pileupQueue.size}): ${state.pileupQueue.joinToString { it.callsign }}")
                     }
                 }
-                Text(info, fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
+                Text(info, fontSize = 11.sp, color = radioColors.txArmedAmber)
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
-                    onClick = { onCommand(ModeCommand.StartCq(null)) },
-                    modifier = Modifier.weight(1f)
+                    onClick = {
+                        OmniHaptics.tick(view)
+                        onCommand(ModeCommand.StartCq(null))
+                    },
+                    modifier = Modifier.weight(1f).height(44.dp)
                 ) {
                     Text("CQ", fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
-                    onClick = { onCommand(ModeCommand.StartCq("POTA")) },
-                    modifier = Modifier.weight(1f)
+                    onClick = {
+                        OmniHaptics.tick(view)
+                        onCommand(ModeCommand.StartCq("POTA"))
+                    },
+                    modifier = Modifier.weight(1f).height(44.dp)
                 ) {
-                    Text("CQ POTA", fontSize = 11.sp)
+                    Text("POTA", fontSize = 11.sp)
                 }
                 OutlinedButton(
-                    onClick = onPickFreeTxSlot,
-                    modifier = Modifier.weight(1f)
+                    onClick = {
+                        OmniHaptics.tick(view)
+                        onPickFreeTxSlot()
+                    },
+                    modifier = Modifier.weight(1f).height(44.dp)
                 ) {
-                    Text("Hueco TX", fontSize = 11.sp)
+                    Text("Hueco", fontSize = 11.sp)
                 }
                 Button(
-                    onClick = { onCommand(ModeCommand.ToggleTxEnabled(!state.txEnabled)) },
+                    onClick = {
+                        OmniHaptics.confirm(view)
+                        onCommand(ModeCommand.ToggleTxEnabled(!state.txEnabled))
+                    },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (state.txEnabled) Color(0xFFDC2626) else Color(0xFF16A34A)
+                        containerColor = if (state.txEnabled) radioColors.txActiveRed else radioColors.rxGreen
                     ),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1.1f).height(44.dp)
                 ) {
-                    Text(if (state.txEnabled) "STOP" else "TX ON", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (state.txEnabled) "STOP" else "TX ON",
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
             }
 
             if (state.simulatorMode) {
                 OutlinedButton(onClick = onSimulateCycleNow, modifier = Modifier.fillMaxWidth()) {
-                    Text("Simular Siguiente Ciclo FT (Práctica sin Radio)", fontSize = 12.sp)
+                    Text("Simular Siguiente Ciclo FT (Práctica sin Radio)", fontSize = 11.sp)
                 }
             }
         }

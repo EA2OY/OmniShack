@@ -29,6 +29,7 @@ android {
 
 dependencies {
     api(project(":core:core-model"))
+    api(project(":core:core-ui"))
     api(project(":modes:mode-api"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)

@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
@@ -17,7 +16,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,19 +24,36 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CellTower
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.SatelliteAlt
+import androidx.compose.material.icons.rounded.SettingsInputAntenna
+import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -45,12 +61,17 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
@@ -59,31 +80,43 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import org.ea2oy.omnishack.core.cat.DiscoveredUsbSerialPort
+import org.ea2oy.omnishack.core.logbook.FastQsoLineParser
 import org.ea2oy.omnishack.core.model.AudioChannelSelection
-import org.ea2oy.omnishack.core.model.Band
 import org.ea2oy.omnishack.core.model.BuiltInRigProfiles
+import org.ea2oy.omnishack.core.model.ExperienceLevel
 import org.ea2oy.omnishack.core.model.OmniThemeMode
-import org.ea2oy.omnishack.core.ui.HealthTrafficLightsBar
+import org.ea2oy.omnishack.core.ui.BandMatrixBottomSheet
+import org.ea2oy.omnishack.core.ui.LocalOmniRadioColors
+import org.ea2oy.omnishack.core.ui.OmniHaptics
+import org.ea2oy.omnishack.core.ui.OmniInstrumentTextStyles
+import org.ea2oy.omnishack.core.ui.OmniModeDeckCatalog
+import org.ea2oy.omnishack.core.ui.OmniModeDeckSheet
 import org.ea2oy.omnishack.core.ui.OmniShackTheme
-import org.ea2oy.omnishack.core.ui.OmniWaterfallView
-import org.ea2oy.omnishack.core.ui.StationMetersBar
+import org.ea2oy.omnishack.core.ui.OmniSpectrumWaterfallDock
+import org.ea2oy.omnishack.core.ui.OmniVfoInstrumentHeader
+import org.ea2oy.omnishack.core.ui.PocketLockGuardOverlay
 import org.ea2oy.omnishack.features.help.OfflineHelpAndDoctorScreen
 import org.ea2oy.omnishack.features.help.OnboardingDoor
 import org.ea2oy.omnishack.features.help.OnboardingWizardScreen
 import org.ea2oy.omnishack.features.portable.PortableAndPropagationScreen
+import org.ea2oy.omnishack.features.portable.PropagationAndBeacons
 import org.ea2oy.omnishack.features.qsl.QslManagerScreen
+import org.ea2oy.omnishack.features.satellites.BuiltInSatelliteCatalog
+import org.ea2oy.omnishack.features.satellites.OrbitalEngine
 import org.ea2oy.omnishack.features.satellites.SatelliteTrackerScreen
 import org.ea2oy.omnishack.modes.api.ModeCommand
 import org.ea2oy.omnishack.modes.freedv.FreeDvAndNanoVnaScreen
@@ -94,6 +127,7 @@ import org.ea2oy.omnishack.modes.packetwinlink.PacketWinlinkScreen
 import org.ea2oy.omnishack.modes.sstv.SstvScreen
 import org.ea2oy.omnishack.modes.voicekeyer.VoiceKeyerScreen
 import org.ea2oy.omnishack.service.RadioForegroundService
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
@@ -128,7 +162,6 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            // Upgrade ForegroundService to include MICROPHONE type now that RECORD_AUDIO is granted
             RadioForegroundService.start(this)
             controller.startAudioRx()
         }
@@ -224,8 +257,9 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Physical Volume-Down Panic PTT OFF button (Carbon Review §3.2.2 & ADR-011):
-     * Lifesaver when HF RFI freezes the capacitive touchscreen during portable operation.
+     * Hardware keys safety + Tablet physical keyboard contest shortcuts (Honor MagicPad 4 keyboard):
+     * - VOLUME_DOWN / ESCAPE = Immediate PTT OFF panic stop (ADR-011)
+     * - F1..F8 = Trigger DVK Voice Keyer slots 1..8
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
@@ -234,6 +268,11 @@ class MainActivity : ComponentActivity() {
         }
         if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
             controller.emergencyStopTx("Tecla ESC — PTT OFF inmediato")
+            return true
+        }
+        if (keyCode in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F8) {
+            val slot1To8 = (keyCode - KeyEvent.KEYCODE_F1) + 1
+            controller.voiceKeyer.triggerSlot(slot1To8)
             return true
         }
         return super.onKeyDown(keyCode, event)
@@ -267,8 +306,12 @@ private fun OmniShackRootScreen(
     onConnectUsbPort: (DiscoveredUsbSerialPort) -> Unit,
     onOpenGeoUri: (String) -> Unit
 ) {
-    var activeNavTab by remember { mutableIntStateOf(0) } // 0=Operar, 1=Logbook, 2=Radio/Audio, 3=Ayuda/Doctor
-    var activeOperateSubTab by remember { mutableIntStateOf(0) } // 0=FT, 1=DVK, 2=Satélites, 3=JS8, 4=Portable/Prop
+    var activeNavTab by remember { mutableIntStateOf(0) } // 0=Operar, 1=Log/QSL, 2=Radio, 3=Doctor
+    var activeOperateSubTab by remember { mutableIntStateOf(0) } // Mode Deck ID (0..8)
+    var showModeDeck by remember { mutableStateOf(false) }
+    var showBandMatrix by remember { mutableStateOf(false) }
+    var showContextualHelp by remember { mutableStateOf(false) }
+    var showTabletSidecar by remember { mutableStateOf(true) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val clockStatus by controller.clock.status.collectAsState()
@@ -281,6 +324,9 @@ private fun OmniShackRootScreen(
     val pocketLocked by controller.pocketLockEnabled.collectAsState()
     val undoableQso by controller.lastUndoableQso.collectAsState()
 
+    val radioColors = LocalOmniRadioColors.current
+    val activeModeDeckItem = remember(activeOperateSubTab) { OmniModeDeckCatalog.byId(activeOperateSubTab) }
+
     val ftRenderer = remember(controller) {
         FtModeRenderer(
             onSwitchSubMode = { controller.ftDriver.setActiveSubMode(it) },
@@ -292,7 +338,6 @@ private fun OmniShackRootScreen(
         )
     }
 
-    // Undo Toast for newly logged QSOs (UX-MICROFEATURES-AND-HELP-SPEC §3.C)
     LaunchedEffect(undoableQso) {
         val q = undoableQso ?: return@LaunchedEffect
         val res = snackbarHostState.showSnackbar(
@@ -311,289 +356,481 @@ private fun OmniShackRootScreen(
 
     Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(modifier = Modifier.fillMaxSize()) {
-            // Adaptive NavigationRail for large tablets (e.g. Honor MagicPad 4 3000x1920 landscape)
+            // Adaptive Vector NavigationRail for Tablets (Honor MagicPad 4 3000×1920 3:2)
             if (useTabletRail) {
-                NavigationRail {
+                NavigationRail(containerColor = radioColors.surfacePanel) {
                     NavigationRailItem(
                         selected = activeNavTab == 0,
                         onClick = { activeNavTab = 0 },
-                        icon = { Text("TRX", fontWeight = FontWeight.Bold) },
+                        icon = { Icon(Icons.Rounded.GraphicEq, contentDescription = "Operar") },
                         label = { Text("Operar", fontSize = 11.sp) }
                     )
                     NavigationRailItem(
                         selected = activeNavTab == 1,
                         onClick = { activeNavTab = 1 },
-                        icon = { Text("LOG", fontWeight = FontWeight.Bold) },
+                        icon = { Icon(Icons.Rounded.MenuBook, contentDescription = "Log y QSL") },
                         label = { Text("Log/QSL", fontSize = 11.sp) }
                     )
                     NavigationRailItem(
                         selected = activeNavTab == 2,
                         onClick = { activeNavTab = 2 },
-                        icon = { Text("RIG", fontWeight = FontWeight.Bold) },
+                        icon = { Icon(Icons.Rounded.SettingsInputAntenna, contentDescription = "Radio") },
                         label = { Text("Radio", fontSize = 11.sp) }
                     )
                     NavigationRailItem(
                         selected = activeNavTab == 3,
                         onClick = { activeNavTab = 3 },
-                        icon = { Text("?", fontWeight = FontWeight.Bold) },
-                        label = { Text("Ayuda", fontSize = 11.sp) }
+                        icon = { Icon(Icons.Rounded.HealthAndSafety, contentDescription = "Doctor") },
+                        label = { Text("Doctor", fontSize = 11.sp) }
                     )
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { showTabletSidecar = !showTabletSidecar }) {
+                        Icon(
+                            Icons.Rounded.ViewSidebar,
+                            contentDescription = "Panel auxiliar",
+                            tint = if (showTabletSidecar) radioColors.vfoAccentCyan else radioColors.vfoPrimaryText.copy(alpha = 0.5f)
+                        )
+                    }
                 }
+                VerticalDivider(color = radioColors.borderHairline)
             }
 
             Scaffold(
                 modifier = Modifier.weight(1f),
+                containerColor = radioColors.bgCanvas,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
-                    Column {
-                        HealthTrafficLightsBar(
-                            clockStatus = clockStatus,
-                            audioTelemetry = audioTelemetry,
-                            rigTelemetry = rigTelemetry,
-                            maxAllowedClockMs = ftState.activeMode.maxClockErrorMs,
-                            batteryOptimizationOk = controller.isBatteryOptimizationIgnored(),
-                            onOpenDoctor = { activeNavTab = 3 },
-                            onStopTxEmergency = { controller.emergencyStopTx() }
-                        )
-                        StationMetersBar(rigTelemetry = rigTelemetry, audioTelemetry = audioTelemetry)
-                    }
+                    OmniVfoInstrumentHeader(
+                        activeModeLabel = if (activeOperateSubTab == 0) ftState.activeMode.displayName else activeModeDeckItem.title.substringBefore(" "),
+                        clockStatus = clockStatus,
+                        audioTelemetry = audioTelemetry,
+                        rigTelemetry = rigTelemetry,
+                        txArmed = ftState.txEnabled || dvkState.autoCqEnabled,
+                        maxAllowedClockMs = ftState.activeMode.maxClockErrorMs,
+                        batteryOptimizationOk = controller.isBatteryOptimizationIgnored(),
+                        isExpandedTablet = useTabletRail,
+                        onOpenBandMatrix = { showBandMatrix = true },
+                        onOpenModeDeck = {
+                            activeNavTab = 0
+                            showModeDeck = true
+                        },
+                        onOpenDoctor = { activeNavTab = 3 },
+                        onOpenContextualHelp = { showContextualHelp = true },
+                        onTogglePocketLock = { controller.setPocketLock(true) },
+                        onFixSidebandToUsbData = { controller.fixSidebandToUsbData() },
+                        onStopTxEmergency = { controller.emergencyStopTx() }
+                    )
                 },
                 bottomBar = {
                     if (!useTabletRail) {
-                        NavigationBar {
+                        NavigationBar(containerColor = radioColors.surfacePanel) {
                             NavigationBarItem(
                                 selected = activeNavTab == 0,
                                 onClick = { activeNavTab = 0 },
-                                icon = { Text("TRX", fontWeight = FontWeight.Bold) },
+                                icon = { Icon(Icons.Rounded.GraphicEq, contentDescription = "Operar") },
                                 label = { Text("Operar", fontSize = 11.sp) }
                             )
                             NavigationBarItem(
                                 selected = activeNavTab == 1,
                                 onClick = { activeNavTab = 1 },
-                                icon = { Text("LOG", fontWeight = FontWeight.Bold) },
-                                label = { Text("Logbook", fontSize = 11.sp) }
+                                icon = { Icon(Icons.Rounded.MenuBook, contentDescription = "Log/QSL") },
+                                label = { Text("Log/QSL", fontSize = 11.sp) }
                             )
                             NavigationBarItem(
                                 selected = activeNavTab == 2,
                                 onClick = { activeNavTab = 2 },
-                                icon = { Text("RIG", fontWeight = FontWeight.Bold) },
-                                label = { Text("Radio/Audio", fontSize = 11.sp) }
+                                icon = { Icon(Icons.Rounded.SettingsInputAntenna, contentDescription = "Radio") },
+                                label = { Text("Radio", fontSize = 11.sp) }
                             )
                             NavigationBarItem(
                                 selected = activeNavTab == 3,
                                 onClick = { activeNavTab = 3 },
-                                icon = { Text("?", fontWeight = FontWeight.Bold) },
-                                label = { Text("Ayuda", fontSize = 11.sp) }
+                                icon = { Icon(Icons.Rounded.HealthAndSafety, contentDescription = "Doctor") },
+                                label = { Text("Doctor", fontSize = 11.sp) }
                             )
                         }
                     }
                 }
             ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                when (activeNavTab) {
-                    0 -> {
-                        // Mode switcher (FT Suite vs Voice Keyer DVK) + Band quick selector
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            FilterChip(
-                                selected = activeOperateSubTab == 0,
-                                onClick = { activeOperateSubTab = 0 },
-                                label = { Text("FT8/FT4/FT2/WSPR", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                            )
-                            FilterChip(
-                                selected = activeOperateSubTab == 1,
-                                onClick = { activeOperateSubTab = 1 },
-                                label = { Text("Voice Keyer DVK", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                            )
-                            FilterChip(
-                                selected = activeOperateSubTab == 2,
-                                onClick = { activeOperateSubTab = 2 },
-                                label = { Text("Satélites / QO-100", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                            )
-                            FilterChip(
-                                selected = activeOperateSubTab == 3,
-                                onClick = { activeOperateSubTab = 3 },
-                                label = { Text("JS8 Chat", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                            )
-                            FilterChip(
-                                selected = activeOperateSubTab == 4,
-                                onClick = { activeOperateSubTab = 4 },
-                                label = { Text("Portable / Prop", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                            )
-                            FilterChip(
-                                selected = activeOperateSubTab == 5,
-                                onClick = { activeOperateSubTab = 5 },
-                                label = { Text("PSK/RTTY/CW", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                            )
-                            FilterChip(
-                                selected = activeOperateSubTab == 6,
-                                onClick = { activeOperateSubTab = 6 },
-                                label = { Text("SSTV / ISS", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                            )
-                            FilterChip(
-                                selected = activeOperateSubTab == 7,
-                                onClick = { activeOperateSubTab = 7 },
-                                label = { Text("APRS/Winlink", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                            )
-                            FilterChip(
-                                selected = activeOperateSubTab == 8,
-                                onClick = { activeOperateSubTab = 8 },
-                                label = { Text("FreeDV/VNA", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                            )
-                            listOf(Band.B80M, Band.B40M, Band.B30M, Band.B20M, Band.B17M, Band.B15M, Band.B10M, Band.B6M, Band.B2M)
-                                .forEach { band ->
-                                    val selected = rigTelemetry.currentBand == band
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { controller.selectBand(band) },
-                                        label = { Text(band.label, fontSize = 11.sp) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    when (activeNavTab) {
+                        0 -> {
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                Column(modifier = Modifier.weight(1.65f).fillMaxHeight()) {
+                                    // Coupled Panadapter + HD Waterfall Dock shared across ALL spectral modes!
+                                    if (activeModeDeckItem.supportsWaterfall) {
+                                        OmniSpectrumWaterfallDock(
+                                            store = controller.waterfallStore,
+                                            markers = if (activeOperateSubTab == 0) wfMarkers else emptyList(),
+                                            dialFreqHz = rigTelemetry.frequencyHz,
+                                            height = if (useTabletRail) 204.dp else 152.dp,
+                                            onTapFreq = { hz ->
+                                                ftRenderer.onWaterfallTap(hz, false, controller.ftDriver::onCommand)
+                                            },
+                                            onLongPressFreq = { hz ->
+                                                ftRenderer.onWaterfallTap(hz, true, controller.ftDriver::onCommand)
+                                            }
+                                        )
+                                    }
+
+                                    when (activeOperateSubTab) {
+                                        8 -> FreeDvAndNanoVnaScreen(
+                                            myCallsign = ftState.myCallsign,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        7 -> PacketWinlinkScreen(
+                                            myCallsign = ftState.myCallsign,
+                                            myGrid = ftState.myGrid,
+                                            onTuneFreqHz = { hz -> controller.tuneFrequencyDirectHz(hz) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        6 -> SstvScreen(
+                                            myCallsign = ftState.myCallsign,
+                                            myGrid = ftState.myGrid,
+                                            onTuneSstvFreqHz = { hz -> controller.tuneFrequencyDirectHz(hz) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        5 -> HfClassicScreen(
+                                            myCallsign = ftState.myCallsign,
+                                            myGrid = ftState.myGrid,
+                                            onSendNativeCwText = { txt -> controller.sendNativeCwText(txt) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        4 -> PortableAndPropagationScreen(
+                                            myGrid = ftState.myGrid,
+                                            onOpenNavigationUri = onOpenGeoUri,
+                                            onTuneBeaconKhz = { khz -> controller.tuneDirectKhz(khz) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        3 -> Js8ChatScreen(
+                                            state = js8State,
+                                            widthSizeClass = widthSizeClass,
+                                            onSelectSpeed = { controller.js8Controller.setSpeed(it) },
+                                            onSelectThread = { controller.js8Controller.selectThread(it) },
+                                            onSendMessage = { thread, text -> controller.js8Controller.sendChatMessage(thread, text) },
+                                            onSendDirected = { target, cmd -> controller.js8Controller.sendDirectedAction(target, cmd, ftState.myGrid) },
+                                            onSendHeartbeat = { controller.js8Controller.sendHeartbeatNow() },
+                                            onSimulateJs8Traffic = { controller.js8Controller.injectSimulatedActivity() },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        2 -> SatelliteTrackerScreen(
+                                            myGrid = ftState.myGrid,
+                                            widthSizeClass = widthSizeClass,
+                                            onTuneRadioFrequencyHz = { hz -> controller.tuneFrequencyDirectHz(hz) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        1 -> VoiceKeyerScreen(
+                                            state = dvkState,
+                                            widthSizeClass = widthSizeClass,
+                                            onSelectBank = { controller.voiceKeyer.selectBank(it) },
+                                            onSelectBackend = { controller.voiceKeyer.setBackendMode(it) },
+                                            onTriggerSlot = { controller.voiceKeyer.triggerSlot(it) },
+                                            onToggleAutoCq = { en, sec -> controller.voiceKeyer.setAutoCq(en, sec) },
+                                            onToggleBandpass = {
+                                                controller.voiceKeyer.updateDspOptions { it.copy(bandpass300To2700Hz = !it.bandpass300To2700Hz) }
+                                            },
+                                            onToggleAutoTrim = {
+                                                controller.voiceKeyer.updateDspOptions { it.copy(autoTrimSilence = !it.autoTrimSilence) }
+                                            },
+                                            onQuickSynthesizeDemoClip = { slot -> controller.synthesizeDemoDvkClip(slot) },
+                                            onAbort = { controller.voiceKeyer.abortImmediately() },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        else -> ftRenderer.Content(
+                                            state = ftState,
+                                            widthSizeClass = widthSizeClass,
+                                            onCommand = controller.ftDriver::onCommand,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+
+                                // HONOR MAGICPAD 4 3:2 TRI-PANEL SIDECAR (Collapsible Mini-Log FLE / Sat / Beacons)
+                                if (useTabletRail && showTabletSidecar) {
+                                    VerticalDivider(color = radioColors.borderHairline)
+                                    TabletCockpitSidecar(
+                                        controller = controller,
+                                        myGrid = ftState.myGrid,
+                                        modifier = Modifier.weight(0.72f).fillMaxHeight()
                                     )
                                 }
-                            FilterChip(
-                                selected = pocketLocked,
-                                onClick = { controller.setPocketLock(true) },
-                                label = { Text("Bolsillo", fontSize = 11.sp) }
-                            )
+                            }
                         }
 
-                        if (activeOperateSubTab == 8) {
-                            FreeDvAndNanoVnaScreen(
-                                myCallsign = ftState.myCallsign,
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else if (activeOperateSubTab == 7) {
-                            PacketWinlinkScreen(
-                                myCallsign = ftState.myCallsign,
-                                myGrid = ftState.myGrid,
-                                onTuneFreqHz = { hz -> controller.tuneFrequencyDirectHz(hz) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else if (activeOperateSubTab == 6) {
-                            SstvScreen(
-                                myCallsign = ftState.myCallsign,
-                                myGrid = ftState.myGrid,
-                                onTuneSstvFreqHz = { hz -> controller.tuneFrequencyDirectHz(hz) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else if (activeOperateSubTab == 5) {
-                            HfClassicScreen(
-                                myCallsign = ftState.myCallsign,
-                                myGrid = ftState.myGrid,
-                                onSendNativeCwText = { txt -> controller.sendNativeCwText(txt) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else if (activeOperateSubTab == 4) {
-                            PortableAndPropagationScreen(
-                                myGrid = ftState.myGrid,
-                                onOpenNavigationUri = onOpenGeoUri,
-                                onTuneBeaconKhz = { khz -> controller.tuneFrequencyDirectHz((khz * 1_000.0).toLong()) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else if (activeOperateSubTab == 3) {
-                            Js8ChatScreen(
-                                state = js8State,
-                                widthSizeClass = widthSizeClass,
-                                onSelectSpeed = { controller.js8Controller.setSpeed(it) },
-                                onSelectThread = { controller.js8Controller.selectThread(it) },
-                                onSendMessage = { thread, text -> controller.js8Controller.sendChatMessage(thread, text) },
-                                onSendDirected = { target, cmd -> controller.js8Controller.sendDirectedAction(target, cmd, ftState.myGrid) },
-                                onSendHeartbeat = { controller.js8Controller.sendHeartbeatNow() },
-                                onSimulateJs8Traffic = { controller.js8Controller.injectSimulatedActivity() },
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else if (activeOperateSubTab == 2) {
-                            SatelliteTrackerScreen(
-                                myGrid = ftState.myGrid,
-                                onTuneRadioFrequencyHz = { hz -> controller.tuneFrequencyDirectHz(hz) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else if (activeOperateSubTab == 1) {
-                            VoiceKeyerScreen(
-                                state = dvkState,
-                                widthSizeClass = widthSizeClass,
-                                onSelectBank = { controller.voiceKeyer.selectBank(it) },
-                                onSelectBackend = { controller.voiceKeyer.setBackendMode(it) },
-                                onTriggerSlot = { controller.voiceKeyer.triggerSlot(it) },
-                                onToggleAutoCq = { en, sec -> controller.voiceKeyer.setAutoCq(en, sec) },
-                                onToggleBandpass = {
-                                    controller.voiceKeyer.updateDspOptions { it.copy(bandpass300To2700Hz = !it.bandpass300To2700Hz) }
-                                },
-                                onToggleAutoTrim = {
-                                    controller.voiceKeyer.updateDspOptions { it.copy(autoTrimSilence = !it.autoTrimSilence) }
-                                },
-                                onQuickSynthesizeDemoClip = { slot -> controller.synthesizeDemoDvkClip(slot) },
-                                onAbort = { controller.voiceKeyer.abortImmediately() },
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else {
-                            OmniWaterfallView(
-                                store = controller.waterfallStore,
-                                markers = wfMarkers,
-                                height = if (widthSizeClass == WindowWidthSizeClass.Expanded) 150.dp else 118.dp,
-                                onTapFreq = { hz -> ftRenderer.onWaterfallTap(hz, false, controller.ftDriver::onCommand) },
-                                onLongPressFreq = { hz -> ftRenderer.onWaterfallTap(hz, true, controller.ftDriver::onCommand) }
-                            )
+                        1 -> LogbookTabScreen(controller = controller)
 
-                            ftRenderer.Content(
-                                state = ftState,
-                                widthSizeClass = widthSizeClass,
-                                onCommand = controller.ftDriver::onCommand,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        2 -> RadioAudioSettingsScreen(
+                            controller = controller,
+                            onConnectUsbPort = onConnectUsbPort
+                        )
+
+                        3 -> OfflineHelpAndDoctorScreen(
+                            clockStatus = clockStatus,
+                            audioTelemetry = audioTelemetry,
+                            rigTelemetry = rigTelemetry,
+                            onResyncClock = { controller.resyncClockNow() },
+                            onRunTunePulse = { controller.runTunePulse1s() },
+                            onStartSimulatorMode = {
+                                controller.ftDriver.setSimulatorMode(true)
+                                activeNavTab = 0
+                            }
+                        )
                     }
-
-                    1 -> LogbookTabScreen(controller = controller)
-
-                    2 -> RadioAudioSettingsScreen(
-                        controller = controller,
-                        onConnectUsbPort = onConnectUsbPort
-                    )
-
-                    3 -> OfflineHelpAndDoctorScreen(
-                        clockStatus = clockStatus,
-                        audioTelemetry = audioTelemetry,
-                        rigTelemetry = rigTelemetry,
-                        onResyncClock = { controller.resyncClockNow() },
-                        onRunTunePulse = { controller.runTunePulse1s() },
-                        onStartSimulatorMode = {
-                            controller.ftDriver.setSimulatorMode(true)
-                            activeNavTab = 0
-                        }
-                    )
                 }
             }
         }
+
+        // BottomSheets (Mode Deck, Band Matrix, Contextual Help)
+        if (showModeDeck) {
+            OmniModeDeckSheet(
+                activeModeId = activeOperateSubTab,
+                onSelectMode = { activeOperateSubTab = it },
+                onDismiss = { showModeDeck = false }
+            )
         }
 
-        // Pocket Touch Lock Overlay (UX-MICROFEATURES-AND-HELP-SPEC §3.B)
+        if (showBandMatrix) {
+            BandMatrixBottomSheet(
+                currentBand = rigTelemetry.currentBand,
+                onSelectBand = { controller.selectBand(it) },
+                onDirectTuneKhz = { khz -> controller.tuneDirectKhz(khz) },
+                onDismiss = { showBandMatrix = false }
+            )
+        }
+
+        if (showContextualHelp) {
+            ContextualModeHelpSheet(
+                modeItemTitle = activeModeDeckItem.title,
+                modeId = activeOperateSubTab,
+                onOpenFullDoctor = {
+                    showContextualHelp = false
+                    activeNavTab = 3
+                },
+                onDismiss = { showContextualHelp = false }
+            )
+        }
+
+        // True 2-second press-and-hold Pocket Lock Overlay
         if (pocketLocked) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.88f))
-                    .clickable { controller.setPocketLock(false) },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("MODO BOLSILLO ACTIVO", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Text("RX/TX protegidos · Tecla Volumen Abajo = STOP TX", color = Color(0xFFFBBF24), fontSize = 12.sp)
-                    Spacer(Modifier.height(16.dp))
-                    OutlinedButton(onClick = { controller.setPocketLock(false) }) {
-                        Text("Desbloquear Pantalla")
+            val freqMhz = String.format(Locale.US, "%.3f MHz", rigTelemetry.frequencyHz / 1_000_000.0)
+            PocketLockGuardOverlay(
+                statusSummary = "${activeModeDeckItem.title} · $freqMhz · ${if (ftState.txEnabled) "TX ARMADO" else "Solo RX"}",
+                onUnlock = { controller.setPocketLock(false) }
+            )
+        }
+    }
+}
+
+/**
+ * Honor MagicPad 4 (12.3" 3:2) Collapsible Auxiliary Sidecar Panel:
+ * Lets operators run FT8/SSB/JS8 while keeping FLE Mini-Log, Satellite pass telemetry,
+ * or live NCDXF/IARU Beacons visible simultaneously!
+ */
+@Composable
+private fun TabletCockpitSidecar(
+    controller: OmniShackController,
+    myGrid: String,
+    modifier: Modifier = Modifier
+) {
+    val radioColors = LocalOmniRadioColors.current
+    var sideTab by remember { mutableIntStateOf(0) } // 0=Mini-Log FLE, 1=Satélites, 2=Balizas
+    val recentQsos by controller.logbookRepo.observeRecentQsos().collectAsState(initial = emptyList())
+    var quickFle by remember { mutableStateOf("") }
+    var nowUtcMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(sideTab) {
+        while (sideTab != 0) {
+            nowUtcMs = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
+
+    Surface(color = radioColors.surfacePanel, modifier = modifier) {
+        Column(modifier = Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(
+                    selected = sideTab == 0,
+                    onClick = { sideTab = 0 },
+                    label = { Text("FLE", fontSize = 10.sp) },
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = sideTab == 1,
+                    onClick = { sideTab = 1 },
+                    leadingIcon = { Icon(Icons.Rounded.SatelliteAlt, null, modifier = Modifier.size(14.dp)) },
+                    label = { Text("SAT", fontSize = 10.sp) },
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = sideTab == 2,
+                    onClick = { sideTab = 2 },
+                    leadingIcon = { Icon(Icons.Rounded.CellTower, null, modifier = Modifier.size(14.dp)) },
+                    label = { Text("BCN", fontSize = 10.sp) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            HorizontalDivider(color = radioColors.borderHairline)
+
+            when (sideTab) {
+                0 -> {
+                    Text("Mini-Log FLE (${recentQsos.size})", style = OmniInstrumentTextStyles.microLabel, color = radioColors.vfoAccentCyan)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = quickFle,
+                            onValueChange = { quickFle = it.uppercase() },
+                            placeholder = { Text("EA2OY 59 48020", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(onClick = { quickFle = controller.logFastQsoLine(quickFle, "SSB") }) {
+                            Text("OK", fontSize = 11.sp)
+                        }
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                        items(recentQsos.take(12), key = { it.uuid }) { q ->
+                            Surface(
+                                color = radioColors.surfaceElevated,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, radioColors.borderHairline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(q.call, style = OmniInstrumentTextStyles.callsign.copy(fontSize = 13.sp), color = radioColors.vfoPrimaryText)
+                                    Text("${q.band} ${q.submode ?: q.mode}", style = OmniInstrumentTextStyles.telemetry.copy(fontSize = 10.sp), color = radioColors.vfoAccentCyan)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                1 -> {
+                    Text("Radar Rápido Satélites", style = OmniInstrumentTextStyles.microLabel, color = radioColors.vfoAccentCyan)
+                    val obs = remember(myGrid) { org.ea2oy.omnishack.core.awards.MaidenheadGrid.toLatLon(myGrid) ?: org.ea2oy.omnishack.core.awards.MaidenheadGrid.toLatLon("IN92")!! }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                        items(BuiltInSatelliteCatalog.all, key = { it.noradId }) { sat ->
+                            val look = OrbitalEngine.computeLookAngle(sat, obs.lat, obs.lon, 0.05, nowUtcMs)
+                            val above = look.elevationDeg >= 0.0
+                            Surface(
+                                color = radioColors.surfaceElevated,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (above) radioColors.rxGreen else radioColors.borderHairline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(8.dp)) {
+                                    Text(sat.lotwSatName, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = if (above) radioColors.rxGreen else radioColors.vfoPrimaryText)
+                                    Text(
+                                        String.format(Locale.US, "Az %.0f° · El %.1f° · %.0f km", look.azimuthDeg, look.elevationDeg, look.slantRangeKm),
+                                        style = OmniInstrumentTextStyles.telemetry.copy(fontSize = 10.sp),
+                                        color = radioColors.vfoPrimaryText.copy(alpha = 0.8f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    Text("Balizas NCDXF / IARU En Vivo", style = OmniInstrumentTextStyles.microLabel, color = radioColors.vfoAccentCyan)
+                    val activeBeacons = remember(nowUtcMs / 1000L) { PropagationAndBeacons.activeBeaconsAtUtc(nowUtcMs) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        activeBeacons.forEach { b ->
+                            Surface(
+                                onClick = { controller.tuneDirectKhz(b.freqKhz) },
+                                color = radioColors.surfaceElevated,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, radioColors.borderHairline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text("${b.bandLabel} · ${b.beacon.callsign}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = radioColors.vfoAccentCyan)
+                                        Text(b.beacon.location, fontSize = 10.sp, color = radioColors.vfoPrimaryText.copy(alpha = 0.72f))
+                                    }
+                                    Text("${b.secondsRemainingInSlot}s", style = OmniInstrumentTextStyles.telemetry, color = radioColors.txArmedAmber)
+                                }
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ContextualModeHelpSheet(
+    modeItemTitle: String,
+    modeId: Int,
+    onOpenFullDoctor: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val radioColors = LocalOmniRadioColors.current
+    val tips = remember(modeId) {
+        when (modeId) {
+            0 -> listOf(
+                "Toque simple en el Waterfall fija RX; pulsación larga fija TX; arrastrar horizontalmente sintoniza con lupa.",
+                "Activa 'Hold TX' para mantener tu hueco limpio en pileups sin saltar a la frecuencia del DX.",
+                "Reloj: FT8 tolera ±1000 ms, FT4 ±500 ms y FT2 ±200 ms. Pulsa los LEDs C·A·R·S arriba si alguno está en ámbar."
+            )
+            1 -> listOf(
+                "En Icom IC-7300/7100 el modo Auto dispara memorias CI-V 0x28 nativas; en mcHF o sin CAT reproduce WAV Oboe 48 kHz.",
+                "Teclas F1–F8 en teclado físico de tablet disparan los 8 bancos; ESC o Volumen Abajo abortan TX en <15 ms.",
+                "Mantén el interruptor en 'AIRE SEGURO' durante concursos para evitar sobrescribir memorias por accidente."
+            )
+            2 -> listOf(
+                "El Radar Polar muestra el arco completo AOS→TCA→LOS del siguiente pase visible.",
+                "QO-100 aplica automáticamente LNB 9750 MHz y transverter 432 MHz al pulsar Sintonizar CAT.",
+                "Respeta siempre el aviso rojo de ECLIPSE en AO-91 para proteger las baterías del satélite."
+            )
+            6 -> listOf(
+                "145.800 MHz (ISS) usa PD120 automáticamente con Auto-VIS.",
+                "Si la imagen aparece inclinada por deriva de reloj del móvil, desliza 'Corrección Slant' guiándote por las líneas verticales."
+            )
+            else -> listOf(
+                "Pulsa la banda o el VFO superior para abrir la Matriz de Bandas IC-7300 o teclear una frecuencia en kHz.",
+                "La tecla física Volumen Abajo corta el PTT de inmediato en cualquier pantalla (protección contra RFI).",
+                "Usa el Modo Bolsillo (candado arriba) en portátil para bloquear toques accidentales durante 2 segundos."
+            )
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = radioColors.surfacePanel) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Ayuda Contextual — $modeItemTitle", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = radioColors.vfoAccentCyan)
+            tips.forEachIndexed { idx, tip ->
+                Surface(
+                    color = radioColors.surfaceElevated,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, radioColors.borderHairline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "${idx + 1}. $tip",
+                        fontSize = 12.sp,
+                        color = radioColors.vfoPrimaryText,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+            Button(onClick = onOpenFullDoctor, modifier = Modifier.fillMaxWidth()) {
+                Text("Abrir Doctor de Conexión y Manual Offline Completo")
+            }
+            Spacer(Modifier.height(18.dp))
         }
     }
 }
@@ -604,14 +841,26 @@ private fun LogbookTabScreen(controller: OmniShackController) {
     val adifPreview by controller.lastExportedAdifPreview.collectAsState()
     val stacked by controller.stackedCallsigns.collectAsState()
     val ftState by controller.ftDriver.state.collectAsState()
-    var logSubTab by remember { mutableIntStateOf(0) } // 0=Libro de Guardia, 1=QSL Manager & Diseñador
+    val radioColors = LocalOmniRadioColors.current
+    val view = LocalView.current
+
+    var logSubTab by remember { mutableIntStateOf(0) } // 0=Logbook, 1=QSL Manager
     var fastLine by remember { mutableStateOf("") }
     var fastMode by remember { mutableStateOf("SSB") }
+    val liveParsed = remember(fastLine, fastMode) { FastQsoLineParser.parseLine(fastLine, defaultMode = fastMode) }
 
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = logSubTab == 0, onClick = { logSubTab = 0 }, label = { Text("Logbook (${qsos.size})", fontSize = 11.sp) })
-            FilterChip(selected = logSubTab == 1, onClick = { logSubTab = 1 }, label = { Text("QSL Manager / PDF / Bureau", fontSize = 11.sp) })
+    Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = logSubTab == 0,
+                onClick = { logSubTab = 0 },
+                shape = SegmentedButtonDefaults.itemShape(0, 2)
+            ) { Text("Logbook (${qsos.size})", fontSize = 12.sp) }
+            SegmentedButton(
+                selected = logSubTab == 1,
+                onClick = { logSubTab = 1 },
+                shape = SegmentedButtonDefaults.itemShape(1, 2)
+            ) { Text("QSL Manager · PDF · Bureau", fontSize = 12.sp) }
         }
 
         if (logSubTab == 1) {
@@ -627,13 +876,12 @@ private fun LogbookTabScreen(controller: OmniShackController) {
             return
         }
 
-        Text("Entrada Rápida WinURECon / FLE (con Callsign Stacking)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text("Entrada Rápida WinURECon / FLE (con Callsign Stacking)", style = OmniInstrumentTextStyles.microLabel, color = radioColors.vfoAccentCyan)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = fastLine,
                 onValueChange = {
                     fastLine = it.uppercase()
-                    // Auto-abort DVK when operator starts typing a callsign (HARDWARE-AND-AUDIO-SPEC §3)
                     if (it.length == 1 && controller.voiceKeyer.state.value.playingSlotIndex != null) {
                         controller.voiceKeyer.abortImmediately("Aborto DVK al escribir indicativo")
                     }
@@ -642,23 +890,44 @@ private fun LogbookTabScreen(controller: OmniShackController) {
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
-            Button(onClick = {
-                val next = controller.logFastQsoLine(fastLine, fastMode)
-                fastLine = next
-            }) {
-                Text("LOG", fontWeight = FontWeight.Bold)
+            Button(
+                onClick = {
+                    OmniHaptics.confirm(view)
+                    val next = controller.logFastQsoLine(fastLine, fastMode)
+                    fastLine = next
+                },
+                modifier = Modifier.height(54.dp)
+            ) {
+                Text("LOG", fontWeight = FontWeight.ExtraBold)
             }
         }
+
+        // Live Parsed Token Preview Chips (Carbon HMI §5.7)
+        liveParsed?.let { p ->
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TokenBadge("CALL", p.primaryCallsign, radioColors.rxGreen)
+                TokenBadge("RST", "${p.rstSent}/${p.rstRcvd}", radioColors.vfoAccentCyan)
+                p.gridSquare?.let { TokenBadge("GRID", it, radioColors.portableAccent) }
+                p.sigInfo?.let { TokenBadge(p.sigProgram ?: "REF", it, radioColors.txArmedAmber) }
+                p.exchangeOrSerial?.let { TokenBadge("EXCH", it, radioColors.newDxccAccent) }
+                if (p.stackedCallsigns.isNotEmpty()) {
+                    TokenBadge("+COLA", p.stackedCallsigns.joinToString(","), radioColors.txArmedAmber)
+                }
+            }
+        }
+
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("SSB", "CW", "FM", "FT8", "RTTY").forEach { m ->
                 FilterChip(selected = fastMode == m, onClick = { fastMode = m }, label = { Text(m, fontSize = 10.sp) })
             }
             if (stacked.isNotEmpty()) {
-                Text("En cola: ${stacked.joinToString()}", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 8.dp))
+                Text("En cola: ${stacked.joinToString()}", fontSize = 11.sp, color = radioColors.txArmedAmber, modifier = Modifier.padding(top = 8.dp))
             }
         }
 
-        Text("Libro de Guardia (${qsos.size} QSOs · SQLite WAL)", fontWeight = FontWeight.Bold)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("ADIF", "CABRILLO", "EDI", "SOTA", "QDURE", "KML").forEach { fmt ->
                 OutlinedButton(onClick = { controller.exportLogFormatPreview(fmt) }) {
@@ -668,7 +937,7 @@ private fun LogbookTabScreen(controller: OmniShackController) {
         }
 
         if (!adifPreview.isNullOrBlank()) {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Card(colors = CardDefaults.cardColors(containerColor = radioColors.surfaceElevated)) {
                 Text(
                     text = adifPreview!!.take(500),
                     fontFamily = FontFamily.Monospace,
@@ -680,23 +949,43 @@ private fun LogbookTabScreen(controller: OmniShackController) {
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
             items(qsos, key = { it.uuid }) { q ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Surface(
+                    color = radioColors.surfacePanel,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, radioColors.borderHairline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("${q.call}  (${q.band} ${q.submode ?: q.mode})", fontWeight = FontWeight.Bold)
+                            Text("${q.call}  (${q.band} ${q.submode ?: q.mode})", style = OmniInstrumentTextStyles.callsign, color = radioColors.vfoPrimaryText)
                             Text(
                                 "${q.qsoDate} ${q.timeOn}Z · ${q.freqMhzFormatted} MHz · Grid ${q.gridsquare ?: "--"}",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = OmniInstrumentTextStyles.telemetry.copy(fontSize = 10.sp),
+                                color = radioColors.vfoPrimaryText.copy(alpha = 0.72f)
                             )
                         }
-                        Text("S:${q.rstSent} R:${q.rstRcvd}", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        Text("S:${q.rstSent} R:${q.rstRcvd}", style = OmniInstrumentTextStyles.telemetry, color = radioColors.vfoAccentCyan)
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TokenBadge(label: String, value: String, accent: androidx.compose.ui.graphics.Color) {
+    Surface(
+        color = accent.copy(alpha = 0.16f),
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f))
+    ) {
+        Row(modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = accent)
+            Text(value, style = OmniInstrumentTextStyles.telemetry.copy(fontSize = 10.sp), color = LocalOmniRadioColors.current.vfoPrimaryText)
         }
     }
 }
@@ -708,6 +997,7 @@ private fun RadioAudioSettingsScreen(
 ) {
     val selectedProfile by controller.selectedRigProfile.collectAsState()
     val themeMode by controller.themeMode.collectAsState()
+    val experienceLevel by controller.experienceLevel.collectAsState()
     val audioConfig by controller.audioConfig.collectAsState()
     val inputDevices by controller.audioEngine.inputDevices.collectAsState()
     val outputDevices by controller.audioEngine.outputDevices.collectAsState()
@@ -715,6 +1005,7 @@ private fun RadioAudioSettingsScreen(
     val activeUsbLabel by controller.activeUsbPortLabel.collectAsState()
     val wsjtxUdpEnabled by controller.wsjtxUdpEnabled.collectAsState()
     val ftState by controller.ftDriver.state.collectAsState()
+    val radioColors = LocalOmniRadioColors.current
 
     var callInput by remember(ftState.myCallsign) { mutableStateOf(ftState.myCallsign) }
     var gridInput by remember(ftState.myGrid) { mutableStateOf(ftState.myGrid) }
@@ -726,6 +1017,22 @@ private fun RadioAudioSettingsScreen(
         modifier = Modifier.fillMaxSize().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            Text("Nivel de Interfaz (Divulgación Progresiva)", style = OmniInstrumentTextStyles.microLabel, color = radioColors.vfoAccentCyan)
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                SegmentedButton(
+                    selected = experienceLevel == ExperienceLevel.BASIC,
+                    onClick = { controller.setExperienceLevel(ExperienceLevel.BASIC) },
+                    shape = SegmentedButtonDefaults.itemShape(0, 2)
+                ) { Text("Esencial (Rápido)", fontSize = 12.sp) }
+                SegmentedButton(
+                    selected = experienceLevel == ExperienceLevel.EXPERT,
+                    onClick = { controller.setExperienceLevel(ExperienceLevel.EXPERT) },
+                    shape = SegmentedButtonDefaults.itemShape(1, 2)
+                ) { Text("Experto (LAN / UDP / Avanzado)", fontSize = 12.sp) }
+            }
+        }
+
         item {
             Text("Estación (Indicativo & Locator)", fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -753,7 +1060,7 @@ private fun RadioAudioSettingsScreen(
         }
 
         item {
-            Text("Tema Visual (5 Temas OmniShack)", fontWeight = FontWeight.Bold)
+            Text("Tema Visual (5 Temas Instrumentales OmniShack)", fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OmniThemeMode.entries.forEach { m ->
                     FilterChip(
@@ -774,9 +1081,10 @@ private fun RadioAudioSettingsScreen(
                             containerColor = if (selectedProfile.id == prof.id) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
-                                MaterialTheme.colorScheme.surfaceVariant
+                                radioColors.surfacePanel
                             }
                         ),
+                        border = BorderStroke(1.dp, if (selectedProfile.id == prof.id) radioColors.vfoAccentCyan else radioColors.borderHairline),
                         modifier = Modifier.fillMaxWidth().clickable { controller.selectRigProfile(prof) }
                     ) {
                         Column(Modifier.padding(10.dp)) {
@@ -793,7 +1101,7 @@ private fun RadioAudioSettingsScreen(
         }
 
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Puertos USB-Serial Detectados (${usbPorts.size})", fontWeight = FontWeight.Bold)
                 OutlinedButton(onClick = { controller.refreshUsbPorts() }) { Text("Refrescar", fontSize = 11.sp) }
             }
@@ -805,11 +1113,7 @@ private fun RadioAudioSettingsScreen(
                         val isActive = activeUsbLabel == p.displayLabel
                         Card(
                             colors = CardDefaults.cardColors(
-                                containerColor = if (isActive) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                }
+                                containerColor = if (isActive) MaterialTheme.colorScheme.primaryContainer else radioColors.surfacePanel
                             ),
                             modifier = Modifier.fillMaxWidth().clickable { onConnectUsbPort(p) }
                         ) {
@@ -834,50 +1138,54 @@ private fun RadioAudioSettingsScreen(
             }
         }
 
-        item {
-            Text("CAT Inalámbrico (Hamlib rigctld TCP) y WSJT-X UDP 2237", fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = rigctldHost,
-                    onValueChange = { rigctldHost = it },
-                    label = { Text("IP rigctld") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1.4f)
-                )
-                OutlinedTextField(
-                    value = rigctldPort,
-                    onValueChange = { rigctldPort = it.filter(Char::isDigit) },
-                    label = { Text("Puerto") },
-                    singleLine = true,
-                    modifier = Modifier.weight(0.7f)
-                )
-            }
-            OutlinedButton(
-                onClick = { controller.connectTcpRigctld(rigctldHost, rigctldPort.toIntOrNull() ?: 4532) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Conectar a rigctld por Wi-Fi/LAN")
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = udpHost,
-                    onValueChange = {
-                        udpHost = it
-                        if (wsjtxUdpEnabled) controller.setWsjtxUdpBroadcast(true, it)
-                    },
-                    label = { Text("Destino UDP 2237 (GridTracker/Log4OM)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = wsjtxUdpEnabled,
-                    onClick = { controller.setWsjtxUdpBroadcast(!wsjtxUdpEnabled, udpHost) },
-                    label = { Text(if (wsjtxUdpEnabled) "UDP ON" else "UDP OFF", fontSize = 11.sp) }
-                )
+        if (experienceLevel == ExperienceLevel.EXPERT) {
+            item {
+                Text("CAT Inalámbrico (Hamlib rigctld TCP) y WSJT-X UDP 2237", fontWeight = FontWeight.Bold, color = radioColors.vfoAccentCyan)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = rigctldHost,
+                        onValueChange = { rigctldHost = it },
+                        label = { Text("IP rigctld") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1.4f)
+                    )
+                    OutlinedTextField(
+                        value = rigctldPort,
+                        onValueChange = { rigctldPort = it.filter(Char::isDigit) },
+                        label = { Text("Puerto") },
+                        singleLine = true,
+                        modifier = Modifier.weight(0.7f)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = { controller.connectTcpRigctld(rigctldHost, rigctldPort.toIntOrNull() ?: 4532) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Conectar a rigctld por Wi-Fi/LAN")
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = udpHost,
+                        onValueChange = {
+                            udpHost = it
+                            if (wsjtxUdpEnabled) controller.setWsjtxUdpBroadcast(true, it)
+                        },
+                        label = { Text("Destino UDP 2237 (GridTracker/Log4OM)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = wsjtxUdpEnabled,
+                        onClick = { controller.setWsjtxUdpBroadcast(!wsjtxUdpEnabled, udpHost) },
+                        label = { Text(if (wsjtxUdpEnabled) "UDP ON" else "UDP OFF", fontSize = 11.sp) }
+                    )
+                }
             }
         }
 

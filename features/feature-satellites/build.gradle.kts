@@ -32,6 +32,7 @@ dependencies {
     api(project(":core:core-awards"))
     api(project(":core:core-cat"))
     api(project(":core:core-logbook"))
+    api(project(":core:core-ui"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

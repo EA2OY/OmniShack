@@ -1,34 +1,64 @@
 package org.ea2oy.omnishack.modes.voicekeyer
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.ea2oy.omnishack.core.ui.LocalOmniRadioColors
+import org.ea2oy.omnishack.core.ui.OmniHaptics
+import org.ea2oy.omnishack.core.ui.OmniInstrumentTextStyles
 
+/**
+ * Broadcast-Console Voice Keyer (DVK) Screen (Carbon HMI §5.4):
+ * - PrimaryTabRow for the 4 DVK banks (RUN / S&P / POTA-SOTA / CUSTOM)
+ * - Explicit "AIRE SEGURO" vs "GRABAR / EDITAR" mode guard so live contest taps can NEVER overwrite clips!
+ * - Keyboard F1..F8 labeled pads + <15 ms emergency ABORT bar
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VoiceKeyerScreen(
     state: VoiceKeyerState,
@@ -43,60 +73,102 @@ fun VoiceKeyerScreen(
     onAbort: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val radioColors = LocalOmniRadioColors.current
+    val view = LocalView.current
     val columns = if (widthSizeClass == WindowWidthSizeClass.Expanded) 4 else 2
+    var editRecordMode by remember { mutableStateOf(false) }
 
     Column(
-        modifier = modifier.fillMaxSize().padding(10.dp),
+        modifier = modifier.fillMaxSize().padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Bank selector (RUN / S&P / POTA-SOTA / CUSTOM)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Bank PrimaryTabRow
+        PrimaryTabRow(
+            selectedTabIndex = DvkBank.entries.indexOf(state.activeBank),
+            containerColor = radioColors.surfacePanel
+        ) {
             DvkBank.entries.forEach { bank ->
-                FilterChip(
+                Tab(
                     selected = state.activeBank == bank,
-                    onClick = { onSelectBank(bank) },
-                    label = { Text(bank.label, fontSize = 11.sp) }
+                    onClick = {
+                        OmniHaptics.tick(view)
+                        onSelectBank(bank)
+                    },
+                    text = { Text(bank.label, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                 )
             }
         }
 
-        // Backend & DSP controls
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DvkBackendMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = state.backendMode == mode,
-                    onClick = { onSelectBackend(mode) },
-                    label = {
-                        Text(
-                            when (mode) {
-                                DvkBackendMode.AUTO -> "Auto"
-                                DvkBackendMode.ICOM_CIV_NATIVE -> "CI-V 0x28"
-                                DvkBackendMode.AUDIO_OBOE_WAV -> "WAV Oboe"
-                            },
-                            fontSize = 11.sp
-                        )
-                    }
-                )
+        // Broadcast Safety Toggle: AIRE SEGURO vs GRABAR/EDITAR + Backend selector
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1.25f)) {
+                SegmentedButton(
+                    selected = !editRecordMode,
+                    onClick = { editRecordMode = false },
+                    shape = SegmentedButtonDefaults.itemShape(0, 2),
+                    icon = { Icon(Icons.Rounded.Shield, null, modifier = Modifier.size(14.dp)) }
+                ) { Text("AIRE SEGURO", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                SegmentedButton(
+                    selected = editRecordMode,
+                    onClick = { editRecordMode = true },
+                    shape = SegmentedButtonDefaults.itemShape(1, 2),
+                    icon = { Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(14.dp)) }
+                ) { Text("GRABAR/TEST", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
             }
+
+            FilterChip(
+                selected = state.backendMode != DvkBackendMode.AUDIO_OBOE_WAV,
+                onClick = {
+                    val next = when (state.backendMode) {
+                        DvkBackendMode.AUTO -> DvkBackendMode.ICOM_CIV_NATIVE
+                        DvkBackendMode.ICOM_CIV_NATIVE -> DvkBackendMode.AUDIO_OBOE_WAV
+                        DvkBackendMode.AUDIO_OBOE_WAV -> DvkBackendMode.AUTO
+                    }
+                    onSelectBackend(next)
+                },
+                label = {
+                    Text(
+                        when (state.backendMode) {
+                            DvkBackendMode.AUTO -> "Auto"
+                            DvkBackendMode.ICOM_CIV_NATIVE -> "CI-V"
+                            DvkBackendMode.AUDIO_OBOE_WAV -> "WAV"
+                        },
+                        fontSize = 10.sp
+                    )
+                }
+            )
             FilterChip(
                 selected = state.dspOptions.bandpass300To2700Hz,
                 onClick = onToggleBandpass,
-                label = { Text("300-2700Hz", fontSize = 10.sp) }
-            )
-            FilterChip(
-                selected = state.dspOptions.autoTrimSilence,
-                onClick = onToggleAutoTrim,
-                label = { Text("Auto-Trim", fontSize = 10.sp) }
+                label = { Text("300-2.7k", fontSize = 10.sp) }
             )
         }
 
-        // Status + Auto-CQ countdown progress
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        // Status + Auto-CQ Console
+        Card(
+            colors = CardDefaults.cardColors(containerColor = radioColors.surfacePanel),
+            border = BorderStroke(1.dp, if (state.playingSlotIndex != null) radioColors.txActiveRed else radioColors.borderHairline)
+        ) {
             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(state.statusMessage, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(state.statusMessage, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = radioColors.vfoPrimaryText)
+                    FilterChip(
+                        selected = state.dspOptions.autoTrimSilence,
+                        onClick = onToggleAutoTrim,
+                        label = { Text("Auto-Trim", fontSize = 9.sp) }
+                    )
+                }
                 if (state.autoCqCountdownMs > 0L) {
                     val frac = (state.autoCqCountdownMs.toFloat() / (state.autoCqIntervalSec * 1000f)).coerceIn(0f, 1f)
-                    LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { frac },
+                        color = radioColors.txArmedAmber,
+                        modifier = Modifier.fillMaxWidth().height(5.dp)
+                    )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -118,7 +190,7 @@ fun VoiceKeyerScreen(
             }
         }
 
-        // Big tactile 8-slot DVK pad
+        // Broadcast F1..F8 Tactile Pads
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -127,35 +199,70 @@ fun VoiceKeyerScreen(
         ) {
             items(state.activeBankSlots, key = { "${it.bank}_${it.index1To8}" }) { slot ->
                 val isPlaying = state.playingSlotIndex == slot.index1To8
-                Card(
-                    onClick = { onTriggerSlot(slot.index1To8) },
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isPlaying) Color(0xFFDC2626) else Color(slot.colorHex)
-                    ),
-                    modifier = Modifier.height(92.dp)
+                val padBorder = when {
+                    isPlaying -> radioColors.txActiveRed
+                    editRecordMode -> radioColors.txArmedAmber
+                    else -> radioColors.borderHairline
+                }
+                val padBg = when {
+                    isPlaying -> radioColors.txActiveRed
+                    editRecordMode -> radioColors.surfaceElevated
+                    else -> Color(slot.colorHex).copy(alpha = 0.85f)
+                }
+
+                Surface(
+                    onClick = {
+                        if (editRecordMode) {
+                            OmniHaptics.confirm(view)
+                            onQuickSynthesizeDemoClip(slot.index1To8)
+                        } else {
+                            OmniHaptics.tick(view)
+                            onTriggerSlot(slot.index1To8)
+                        }
+                    },
+                    color = padBg,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(if (isPlaying || editRecordMode) 2.dp else 1.dp, padBorder),
+                    modifier = Modifier.height(94.dp)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxSize().padding(10.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(slot.label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (slot.hasRecording) "${slot.durationMs} ms WAV" else "CI-V / Sin WAV",
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 10.sp
+                                text = "F${slot.index1To8}",
+                                style = OmniInstrumentTextStyles.telemetry.copy(fontWeight = FontWeight.ExtraBold),
+                                color = if (editRecordMode) radioColors.txArmedAmber else Color.White.copy(alpha = 0.85f)
                             )
-                            OutlinedButton(
-                                onClick = { onQuickSynthesizeDemoClip(slot.index1To8) },
-                                modifier = Modifier.height(28.dp)
-                            ) {
-                                Text("Grabar/Test", color = Color.White, fontSize = 9.sp)
-                            }
+                            Icon(
+                                imageVector = if (editRecordMode) Icons.Rounded.Mic else Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                tint = if (editRecordMode) radioColors.txArmedAmber else Color.White.copy(alpha = 0.8f),
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
+                        Text(
+                            text = slot.label,
+                            color = if (editRecordMode) radioColors.vfoPrimaryText else Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = if (editRecordMode) {
+                                "Pulsa para grabar/generar clip"
+                            } else if (slot.hasRecording) {
+                                "${slot.durationMs} ms WAV listo"
+                            } else {
+                                "Disparo CI-V 0x28 nativo"
+                            },
+                            color = if (editRecordMode) radioColors.txArmedAmber else Color.White.copy(alpha = 0.8f),
+                            fontSize = 10.sp
+                        )
                     }
                 }
             }
@@ -163,11 +270,14 @@ fun VoiceKeyerScreen(
 
         // Giant <15 ms ABORT button
         Button(
-            onClick = onAbort,
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+            onClick = {
+                OmniHaptics.reject(view)
+                onAbort()
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = radioColors.txActiveRed),
             modifier = Modifier.fillMaxWidth().height(54.dp)
         ) {
-            Text("ABORTAR DVK / PTT OFF (<15 ms)", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+            Text("ABORTAR DVK / PTT OFF (<15 ms · ESC / VOL-)", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
         }
     }
 }

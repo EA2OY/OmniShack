@@ -31,6 +31,7 @@ dependencies {
     api(project(":core:core-model"))
     api(project(":core:core-awards"))
     api(project(":core:core-logbook"))
+    api(project(":core:core-ui"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.zxing.core)

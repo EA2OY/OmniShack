@@ -31,6 +31,7 @@ dependencies {
     api(project(":core:core-model"))
     api(project(":core:core-cat"))
     api(project(":core:core-audio"))
+    api(project(":core:core-ui"))
     api(project(":modes:mode-api"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
