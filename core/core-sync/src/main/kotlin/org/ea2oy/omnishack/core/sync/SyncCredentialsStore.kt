@@ -26,7 +26,9 @@ class SyncCredentialsStore(private val storageFile: File) {
         return runCatching {
             val raw = storageFile.readText(Charsets.UTF_8)
             val decrypted = decryptWithKeystore(raw)
-            json.decodeFromString<List<SyncServiceConfig>>(decrypted)
+            val saved = json.decodeFromString<List<SyncServiceConfig>>(decrypted)
+            val existingServices = saved.mapTo(HashSet()) { it.service }
+            saved + defaultConfigs().filter { it.service !in existingServices }
         }.getOrElse { defaultConfigs() }
     }
 
@@ -91,6 +93,7 @@ class SyncCredentialsStore(private val storageFile: File) {
             SyncServiceConfig(SyncService.EQSL_CC, false, "https://www.eqsl.cc/qslcard/importADIF.cfm"),
             SyncServiceConfig(SyncService.CLUB_LOG, false, "https://clublog.org/realtime.php"),
             SyncServiceConfig(SyncService.WAVELOG_CLOUDLOG, false, "https://wavelog.example.org/index.php/api/qso"),
+            SyncServiceConfig(SyncService.QSONET_ADIF, false, "https://qsonet.es"),
             SyncServiceConfig(SyncService.HRDLOG, false, "https://robot.hrdlog.net/newentry.aspx"),
             SyncServiceConfig(SyncService.LOTW, false, SyncFanOutEngine.DEFAULT_LOTW_REPORT_URL)
         )

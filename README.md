@@ -8,7 +8,7 @@
 
 Conecta tu emisora por USB-OTG, Bluetooth, red Wi-Fi o cable de audio y opera sin llevar cinco aplicaciones distintas.
 
-[![Descargar v1.1.1](https://img.shields.io/badge/v1.1.1-Descargar%20APK-00b8d4?style=for-the-badge&logo=android&logoColor=white)](https://github.com/EA2OY/OmniShack/releases/tag/v1.1.1)
+[![Descargar v1.1.2](https://img.shields.io/badge/v1.1.2-Descargar%20APK-00b8d4?style=for-the-badge&logo=android&logoColor=white)](https://github.com/EA2OY/OmniShack/releases/tag/v1.1.2)
 [![Documentación técnica](https://img.shields.io/badge/Docs-Arquitectura-1fa97f?style=for-the-badge&logo=readthedocs&logoColor=white)](docs/ARCHITECTURE.md)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Invítame%20a%20un%20café-ff5e5b?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/ea2oy)
 
@@ -22,7 +22,7 @@ Conecta tu emisora por USB-OTG, Bluetooth, red Wi-Fi o cable de audio y opera si
 </div>
 
 > [!WARNING]
-> **Versión `v1.1.1` verificada en Android real (POCO F6 Android 16 y Honor MagicPad 4 Android 17) y en simuladores DSP/CAT.**
+> **Versión `v1.1.2` verificada en Android real (POCO F6 Android 16 y Honor MagicPad 4 Android 17) y en simuladores DSP/CAT.**
 > Antes de salir al aire por primera vez con tu equipo, comprueba el audio en recepción y haz la primera prueba de transmisión con **carga artificial** o a baja potencia vigilando el **ALC**.
 > Si la pruebas con tu transceptor, [cuéntame qué tal va](https://github.com/EA2OY/OmniShack/issues/new/choose): ayuda mucho a pulir perfiles de radio y cables reales.
 
@@ -78,7 +78,7 @@ Hasta ahora, operar en Android desde el cuarto de radio o en portable obligaba a
 | 🎛️ **Consola Remota SDR** | Espectro RF CI-V `0x27` (475 puntos reconstruidos a 1024 columnas con interpolación Catmull-Rom), 7 pieles de fabricante y 3 estilos de S-Meter | Sintonía táctil en la cascada, controles RF/AF/Mic/Pre/Att/NB/NR/AGC/ATU/Split, puente Wi-Fi PC y procesador de voz RX/TX |
 | 🛰️ **Satélites y QO-100** | Descarga en vivo CelesTrak OMM, radar polar con brújula compensada por rotación de pantalla, arco AOS–TCA–LOS y aviso de eclipse AO-91 | Doppler automático por CAT a 1 Hz (bloqueado en TX semidúplex), desplazamiento QO-100 LNB/transverter, rotor `rotctld` (`:4533`) / GS-232B y registro rápido LoTW |
 | 📻 **Packet · APRS · FreeDV** | Demodulador Bell 202 AFSK + AX.25, servidor KISS TCP (`:8001`), OFDM acústico y barrido **NanoVNA** por USB-OTG (ROE y carta de Smith) | Balizas APRS, tramas KISS, ráfagas OFDM nativas C++20 y análisis de antenas |
-| 📒 **Logbook · Portable · QSL** | Base de datos Room WAL, entrada rápida **WinURECon / FLE** con apilado de indicativos y mapa táctico offline **«¿Qué hay cerca de mí?»** (POTA, SOTA, LLOTA, DME, DVGE, DCE, DEFE, FEA, URE, FEDI-EA y repetidores FM/DMR) | Exportación ADIF 3.1.4, Cabrillo 3.0, EDI, SOTA CSV, QDURE y KML; sincronización cifrada con Android Keystore (`QRZ`, `eQSL`, `ClubLog`, `Wavelog`, `HRDLog`, `LoTW`); diseñador WYSIWYG de QSL (`140×90 mm`, pliegos A4 `2×2`, etiquetas europeas A4 con QR y bureau IARU/URE) |
+| 📒 **Logbook · Portable · QSL** | Base de datos Room WAL, entrada rápida **WinURECon / FLE** con apilado de indicativos y **mapa cartográfico real OpenStreetMap / OpenTopoMap** (más radar offline sin cobertura) en **«¿Qué hay cerca de mí?»** (POTA, SOTA, LLOTA, DME, DVGE, DCE, DEFE, FEA, URE, FEDI-EA y repetidores FM/DMR) | Exportación ADIF 3.1.4, Cabrillo 3.0, EDI, SOTA CSV, QDURE y KML; sincronización cifrada con Android Keystore (`QRZ`, `eQSL`, `ClubLog`, `Wavelog`, `QSOnet.es / Webhook ADIF`, `HRDLog`, `LoTW`); diseñador WYSIWYG de QSL (`140×90 mm`, pliegos A4 `2×2`, etiquetas europeas A4 con QR y bureau IARU/URE) |
 
 <details>
 <summary><b>Ver las 7 pieles de consola y los 3 S-Meter</b></summary>
@@ -125,7 +125,7 @@ python bridge-server/omnishack_rig_bridge.py --port COM4 --baud 115200 --civ 0x9
 
 ## 🚀 Instalar
 
-1. **Descarga el APK** [`OmniShack-v1.1.1-android-universal.apk`](https://github.com/EA2OY/OmniShack/releases/tag/v1.1.1) (válido para móviles y tablets `arm64-v8a` y `armeabi-v7a` desde Android 8.0 hasta Android 17).
+1. **Descarga el APK** [`OmniShack-v1.1.2-android-universal.apk`](https://github.com/EA2OY/OmniShack/releases/tag/v1.1.2) (válido para móviles y tablets `arm64-v8a` y `armeabi-v7a` desde Android 8.0 hasta Android 17).
 2. **Instálalo** en tu Android (permite instalar desde origen desconocido cuando el sistema lo pida).
 3. **Concede el permiso de micrófono/audio** (necesario para que Android entregue el audio de la tarjeta USB o del jack al motor Oboe) y, si operas en segundo plano, configura la batería de OmniShack en **Sin restricciones**.
 
@@ -205,7 +205,7 @@ Incluye componentes de software libre con licencias compatibles (detalle complet
 - **Transceiver & Audio support:** Icom (`IC-7300 MK1/MK2`, `IC-705`, `IC-7100`, `IC-7610`, `IC-9700`), modern & classic Yaesu (`FTX-1`, `FT-710`, `FTDX10/101`, `FT-991A`, `FT-891`, `FT-817/818/857/897`), Kenwood, QMX, Elecraft, mcHF/UHSDR (`0483:5732`), Hamlib `rigctld`, Bluetooth SPP and `wfview` UDP. Dual independent 48 kHz Oboe streams for integrated USB audio, USB hubs with separate soundcards, or TRRS jack splitters.
 - **Field & Shack tools:** Hybrid Voice Keyer (Icom CI-V `0x28` or 48 kHz WAV), satellite tracker with live CelesTrak OMM + auto-Doppler CAT + `rotctld` + QO-100 offsets, Room WAL logbook (ADIF, Cabrillo, EDI, SOTA, KML, encrypted cloud sync), offline POTA/SOTA/LLOTA/DME tactical map and WYSIWYG QSL card/label PDF designer.
 
-Download the universal APK from [Releases (`v1.1.1`)](https://github.com/EA2OY/OmniShack/releases/tag/v1.1.1).
+Download the universal APK from [Releases (`v1.1.2`)](https://github.com/EA2OY/OmniShack/releases/tag/v1.1.2).
 
 <div align="center">
 

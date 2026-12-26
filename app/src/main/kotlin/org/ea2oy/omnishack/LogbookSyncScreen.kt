@@ -135,26 +135,33 @@ fun LogbookSyncScreen(
                     }
 
                     if (cfg.enabled) {
-                        if (cfg.service == SyncService.WAVELOG_CLOUDLOG) {
+                        if (cfg.service == SyncService.WAVELOG_CLOUDLOG || cfg.service == SyncService.QSONET_ADIF) {
                             OutlinedTextField(
                                 value = cfg.endpointUrl,
                                 onValueChange = { v -> editableConfigs = editableConfigs.toMutableList().apply { this[idx] = cfg.copy(endpointUrl = v) } },
-                                label = { Text("URL API Wavelog / Cloudlog") },
+                                label = { Text(if (cfg.service == SyncService.QSONET_ADIF) "URL Endpoint ADIF (panel qsonet.es)" else "URL API Wavelog / Cloudlog") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        if (cfg.service in listOf(SyncService.QRZ_LOGBOOK, SyncService.CLUB_LOG, SyncService.WAVELOG_CLOUDLOG)) {
+                        if (cfg.service in listOf(SyncService.QRZ_LOGBOOK, SyncService.CLUB_LOG, SyncService.WAVELOG_CLOUDLOG, SyncService.QSONET_ADIF)) {
                             OutlinedTextField(
                                 value = cfg.apiKey,
                                 onValueChange = { v -> editableConfigs = editableConfigs.toMutableList().apply { this[idx] = cfg.copy(apiKey = v) } },
-                                label = { Text("API Key") },
+                                label = { Text("API Key / Token") },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        if (cfg.service != SyncService.QRZ_LOGBOOK && cfg.service != SyncService.WAVELOG_CLOUDLOG) {
+                        if (cfg.service == SyncService.QSONET_ADIF) {
+                            Text(
+                                "Introduce la URL de subida ADIF y la clave de tu panel en qsonet.es. También puedes exportar .adi desde Logbook o enviar por UDP 2237.",
+                                fontSize = 10.sp,
+                                color = radioColors.vfoPrimaryText.copy(alpha = 0.72f)
+                            )
+                        }
+                        if (cfg.service !in listOf(SyncService.QRZ_LOGBOOK, SyncService.WAVELOG_CLOUDLOG, SyncService.QSONET_ADIF)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                                 OutlinedTextField(
                                     value = cfg.username,

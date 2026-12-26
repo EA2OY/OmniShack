@@ -19,6 +19,7 @@ enum class SyncService(val displayName: String, val minIntervalMs: Long = 500L) 
     EQSL_CC("eQSL.cc", 11_500L), // Strict anti-ban rate limit (>= 11 s per QSL-MANAGER-AND-DESIGNER-SPEC!)
     CLUB_LOG("Club Log", 500L),
     WAVELOG_CLOUDLOG("Wavelog / Cloudlog", 250L),
+    QSONET_ADIF("QSOnet.es / Webhook ADIF", 500L),
     HRDLOG("HRDLog.net", 1_000L),
     HAMQTH("HamQTH", 1_000L),
     LOTW("ARRL LoTW", 2_000L)
@@ -88,6 +89,7 @@ class SyncFanOutEngine(
                 SyncService.EQSL_CC -> uploadEqsl(qso.uuid, adifSingle, config)
                 SyncService.CLUB_LOG -> uploadClubLog(qso, adifSingle, config)
                 SyncService.WAVELOG_CLOUDLOG -> uploadWavelog(qso.uuid, adifSingle, config)
+                SyncService.QSONET_ADIF -> uploadQsonetWebhook(qso.uuid, adifSingle, config)
                 SyncService.HRDLOG -> uploadHrdLog(qso, adifSingle, config)
                 SyncService.HAMQTH -> uploadGenericFormAdif(qso.uuid, adifSingle, config)
                 SyncService.LOTW -> SyncUploadResult(
@@ -176,6 +178,30 @@ class SyncFanOutEngine(
             val text = resp.body?.string().orEmpty()
             val ok = resp.isSuccessful && (text.contains("created", ignoreCase = true) || text.contains("ok", ignoreCase = true) || resp.code in 200..201)
             return SyncUploadResult(SyncService.WAVELOG_CLOUDLOG, uuid, ok, resp.code, text.take(160), retryable = resp.code >= 500)
+        }
+    }
+
+    private fun uploadQsonetWebhook(uuid: String, adif: String, cfg: SyncServiceConfig): SyncUploadResult {
+        val url = cfg.endpointUrl.trim()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            return SyncUploadResult(SyncService.QSONET_ADIF, uuid, false, 0, "Configura una URL https:// válida desde tu panel qsonet.es", retryable = false)
+        }
+        val payload = buildJsonObject {
+            put("key", cfg.apiKey)
+            put("type", "adif")
+            put("adif", adif)
+            put("string", adif)
+            put("app", "OmniShack")
+        }.toString()
+        val builder = Request.Builder()
+            .url(url)
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+        if (cfg.apiKey.isNotBlank()) {
+            builder.addHeader("X-API-Key", cfg.apiKey)
+        }
+        httpClient.newCall(builder.build()).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            return SyncUploadResult(SyncService.QSONET_ADIF, uuid, resp.isSuccessful, resp.code, text.take(160), retryable = resp.code >= 500)
         }
     }
 
