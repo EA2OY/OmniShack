@@ -61,7 +61,28 @@ object PortableReferenceFinder {
         PortableReferencePoint("dme_48020", AwardProgram.DME, "48020", "Bilbao (Bizkaia)", 43.2630, -2.9350, 19, "BI", 1),
         PortableReferencePoint("defe_bi001", AwardProgram.DEFE, "EFE-BI-001", "Estación Abando Indalecio Prieto", 43.2602, -2.9272, 15, "BI", 1),
         PortableReferencePoint("wwbota_ea0011", AwardProgram.WWBOTA, "B/EA-0011", "Búnker Cinturón de Hierro (Artxanda)", 43.2745, -2.9210, 250, "BI", 1),
-        PortableReferencePoint("pota_es0025", AwardProgram.POTA, "ES-0025", "Picos de Europa", 43.1950, -4.8320, 1800, "O/S/LE", 1)
+        PortableReferencePoint("pota_es0025", AwardProgram.POTA, "ES-0025", "Picos de Europa", 43.1950, -4.8320, 1800, "O/S/LE", 1),
+        PortableReferencePoint("dme_01059", AwardProgram.DME, "01059", "Vitoria-Gasteiz (Álava)", 42.8467, -2.6716, 525, "VI", 1),
+        PortableReferencePoint("dme_20069", AwardProgram.DME, "20069", "Donostia / San Sebastián", 43.3183, -1.9812, 6, "SS", 1),
+        PortableReferencePoint("dme_31201", AwardProgram.DME, "31201", "Pamplona / Iruña (Navarra)", 42.8125, -1.6458, 450, "NA", 1),
+        PortableReferencePoint("dme_26089", AwardProgram.DME, "26089", "Logroño (La Rioja)", 42.4627, -2.4449, 384, "LO", 1),
+        PortableReferencePoint("dme_39075", AwardProgram.DME, "39075", "Santander (Cantabria)", 43.4623, -3.8099, 15, "S", 1),
+        PortableReferencePoint("dme_09059", AwardProgram.DME, "09059", "Burgos", 42.3439, -3.6969, 859, "BU", 1),
+        PortableReferencePoint("dme_28079", AwardProgram.DME, "28079", "Madrid", 40.4168, -3.7038, 667, "M", 1),
+        PortableReferencePoint("dme_08019", AwardProgram.DME, "08019", "Barcelona", 41.3874, 2.1686, 12, "B", 1),
+        PortableReferencePoint("dme_46250", AwardProgram.DME, "46250", "València", 39.4699, -0.3763, 15, "V", 1),
+        PortableReferencePoint("dme_41091", AwardProgram.DME, "41091", "Sevilla", 37.3891, -5.9845, 7, "SE", 1),
+        PortableReferencePoint("dme_50297", AwardProgram.DME, "50297", "Zaragoza", 41.6488, -0.8891, 199, "Z", 1),
+        PortableReferencePoint("pota_es0001", AwardProgram.POTA, "ES-0001", "Parque Nacional de Ordesa y Monte Perdido", 42.6500, -0.0550, 1900, "HU", 1),
+        PortableReferencePoint("pota_es0018", AwardProgram.POTA, "ES-0018", "Sierra de Guadarrama", 40.8200, -3.9600, 1850, "M/SG", 1),
+        PortableReferencePoint("pota_es0032", AwardProgram.POTA, "ES-0032", "Parque Natural de Bardenas Reales", 42.1980, -1.4980, 390, "NA", 1),
+        PortableReferencePoint("sota_ea2ss001", AwardProgram.SOTA, "EA2/SS-001", "Aitxuri / Aizkorri (1551 m)", 42.9589, -2.3275, 1551, "SS", 10),
+        PortableReferencePoint("sota_ea2nv001", AwardProgram.SOTA, "EA2/NV-001", "Mesa de los Tres Reyes (2444 m)", 42.9194, -0.7272, 2444, "NA", 10),
+        PortableReferencePoint("llota_es0014", AwardProgram.LLOTA, "ES-0014", "Faro de Cabo Mayor (Santander)", 43.4906, -3.7905, 91, "S", 2),
+        PortableReferencePoint("llota_es0022", AwardProgram.LLOTA, "ES-0022", "Faro de Igueldo (Donostia)", 43.3222, -2.0103, 134, "SS", 2),
+        PortableReferencePoint("dvge_bi004", AwardProgram.DVGE, "VBI-004", "Vértice Geodésico Pagasarri", 43.2185, -2.9428, 673, "BI", 1),
+        PortableReferencePoint("dce_bi001", AwardProgram.DCE, "CBI-001", "Castillo de Butrón (Gatika)", 43.3716, -2.9143, 45, "BI", 1),
+        PortableReferencePoint("wwbota_ea0042", AwardProgram.WWBOTA, "B/EA-0042", "Búnker Punta Galea (Getxo)", 43.3702, -3.0352, 65, "BI", 1)
     )
 
     val builtInSpainSampleRepeaters: List<LocalRepeaterInfo> = listOf(

@@ -30,6 +30,7 @@ android {
 dependencies {
     api(project(":core:core-model"))
     api(project(":core:core-awards"))
+    api(project(":core:core-ui"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

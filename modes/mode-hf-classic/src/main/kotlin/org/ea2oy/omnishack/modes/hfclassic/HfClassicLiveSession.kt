@@ -118,6 +118,12 @@ class HfClassicLiveSession {
                 _state.update { it.copy(xySamples = xy.takeLast(64)) }
                 txt
             }
+            active.activeMode == HfClassicMode.MFSK16 ->
+                ExtraHfClassicModems.demodulateMfsk16(pcm12k, baseFreqHz = active.rxFreqHz)
+            active.activeMode == HfClassicMode.OLIVIA_8_250 ->
+                ExtraHfClassicModems.demodulateOlivia8_250(pcm12k, baseFreqHz = active.rxFreqHz)
+            active.activeMode == HfClassicMode.MT63_1000 ->
+                ExtraHfClassicModems.demodulateMt63_1k(pcm12k, baseFreqHz = active.rxFreqHz)
             else -> {
                 BpskModem.demodulate12k(pcm12k, centerFreqHz = active.rxFreqHz, baudRate = active.activeMode.baudRate)
             }
@@ -137,6 +143,14 @@ class HfClassicLiveSession {
                 CwModemAndKeyer.synthesizeCwAudio12k(message, wpm = cur.cwWpm, toneHz = cur.rxFreqHz)
             cur.activeMode.name.startsWith("RTTY") ->
                 RttyModem.modulate12k(message, markFreqHz = cur.rxFreqHz, baudRate = cur.activeMode.baudRate, reversePolarity = cur.rttyRev)
+            cur.activeMode == HfClassicMode.MFSK16 ->
+                ExtraHfClassicModems.modulateMfsk16(message, baseFreqHz = cur.rxFreqHz)
+            cur.activeMode == HfClassicMode.OLIVIA_8_250 ->
+                ExtraHfClassicModems.modulateOlivia8_250(message, baseFreqHz = cur.rxFreqHz)
+            cur.activeMode == HfClassicMode.MT63_1000 ->
+                ExtraHfClassicModems.modulateMt63_1k(message, baseFreqHz = cur.rxFreqHz)
+            cur.activeMode == HfClassicMode.FELD_HELL ->
+                ExtraHfClassicModems.modulateFeldHell(message, toneHz = cur.rxFreqHz)
             else ->
                 BpskModem.modulate12k(message, centerFreqHz = cur.rxFreqHz, baudRate = cur.activeMode.baudRate)
         }
