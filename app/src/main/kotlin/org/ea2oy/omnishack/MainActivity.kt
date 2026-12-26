@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -77,10 +78,12 @@ import org.ea2oy.omnishack.core.ui.StationMetersBar
 import org.ea2oy.omnishack.features.help.OfflineHelpAndDoctorScreen
 import org.ea2oy.omnishack.features.help.OnboardingDoor
 import org.ea2oy.omnishack.features.help.OnboardingWizardScreen
+import org.ea2oy.omnishack.features.portable.PortableAndPropagationScreen
 import org.ea2oy.omnishack.features.qsl.QslManagerScreen
 import org.ea2oy.omnishack.features.satellites.SatelliteTrackerScreen
 import org.ea2oy.omnishack.modes.api.ModeCommand
 import org.ea2oy.omnishack.modes.ft.FtModeRenderer
+import org.ea2oy.omnishack.modes.js8.Js8ChatScreen
 import org.ea2oy.omnishack.modes.voicekeyer.VoiceKeyerScreen
 import org.ea2oy.omnishack.service.RadioForegroundService
 
@@ -153,7 +156,10 @@ class MainActivity : ComponentActivity() {
                     OmniShackRootScreen(
                         controller = controller,
                         widthSizeClass = windowSize.widthSizeClass,
-                        onConnectUsbPort = { port -> requestUsbPermissionAndConnect(port) }
+                        onConnectUsbPort = { port -> requestUsbPermissionAndConnect(port) },
+                        onOpenGeoUri = { uri ->
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri))) }
+                        }
                     )
                 }
             }
@@ -247,10 +253,11 @@ class MainActivity : ComponentActivity() {
 private fun OmniShackRootScreen(
     controller: OmniShackController,
     widthSizeClass: WindowWidthSizeClass,
-    onConnectUsbPort: (DiscoveredUsbSerialPort) -> Unit
+    onConnectUsbPort: (DiscoveredUsbSerialPort) -> Unit,
+    onOpenGeoUri: (String) -> Unit
 ) {
     var activeNavTab by remember { mutableIntStateOf(0) } // 0=Operar, 1=Logbook, 2=Radio/Audio, 3=Ayuda/Doctor
-    var activeOperateSubTab by remember { mutableIntStateOf(0) } // 0=FT8/FT4/FT2/WSPR, 1=Voice Keyer DVK
+    var activeOperateSubTab by remember { mutableIntStateOf(0) } // 0=FT, 1=DVK, 2=Satélites, 3=JS8, 4=Portable/Prop
     val snackbarHostState = remember { SnackbarHostState() }
 
     val clockStatus by controller.clock.status.collectAsState()
@@ -258,6 +265,7 @@ private fun OmniShackRootScreen(
     val rigTelemetry by controller.rigController.telemetry.collectAsState()
     val ftState by controller.ftDriver.state.collectAsState()
     val dvkState by controller.voiceKeyer.state.collectAsState()
+    val js8State by controller.js8Controller.state.collectAsState()
     val wfMarkers by controller.ftDriver.waterfallMarkers.collectAsState()
     val pocketLocked by controller.pocketLockEnabled.collectAsState()
     val undoableQso by controller.lastUndoableQso.collectAsState()
@@ -364,6 +372,16 @@ private fun OmniShackRootScreen(
                                 onClick = { activeOperateSubTab = 2 },
                                 label = { Text("Satélites / QO-100", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                             )
+                            FilterChip(
+                                selected = activeOperateSubTab == 3,
+                                onClick = { activeOperateSubTab = 3 },
+                                label = { Text("JS8 Chat", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            )
+                            FilterChip(
+                                selected = activeOperateSubTab == 4,
+                                onClick = { activeOperateSubTab = 4 },
+                                label = { Text("Portable / Prop", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            )
                             listOf(Band.B80M, Band.B40M, Band.B30M, Band.B20M, Band.B17M, Band.B15M, Band.B10M, Band.B6M, Band.B2M)
                                 .forEach { band ->
                                     val selected = rigTelemetry.currentBand == band
@@ -380,7 +398,26 @@ private fun OmniShackRootScreen(
                             )
                         }
 
-                        if (activeOperateSubTab == 2) {
+                        if (activeOperateSubTab == 4) {
+                            PortableAndPropagationScreen(
+                                myGrid = ftState.myGrid,
+                                onOpenNavigationUri = onOpenGeoUri,
+                                onTuneBeaconKhz = { khz -> controller.tuneFrequencyDirectHz((khz * 1_000.0).toLong()) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else if (activeOperateSubTab == 3) {
+                            Js8ChatScreen(
+                                state = js8State,
+                                widthSizeClass = widthSizeClass,
+                                onSelectSpeed = { controller.js8Controller.setSpeed(it) },
+                                onSelectThread = { controller.js8Controller.selectThread(it) },
+                                onSendMessage = { thread, text -> controller.js8Controller.sendChatMessage(thread, text) },
+                                onSendDirected = { target, cmd -> controller.js8Controller.sendDirectedAction(target, cmd, ftState.myGrid) },
+                                onSendHeartbeat = { controller.js8Controller.sendHeartbeatNow() },
+                                onSimulateJs8Traffic = { controller.js8Controller.injectSimulatedActivity() },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else if (activeOperateSubTab == 2) {
                             SatelliteTrackerScreen(
                                 myGrid = ftState.myGrid,
                                 onTuneRadioFrequencyHz = { hz -> controller.tuneFrequencyDirectHz(hz) },

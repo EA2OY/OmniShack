@@ -46,6 +46,7 @@ import org.ea2oy.omnishack.modes.api.QsoDraftBus
 import org.ea2oy.omnishack.modes.api.QsoDraftEvent
 import org.ea2oy.omnishack.modes.ft.FtModemDriver
 import org.ea2oy.omnishack.modes.ft.WsjtxUdpEmitter
+import org.ea2oy.omnishack.modes.js8.Js8SessionController
 import org.ea2oy.omnishack.modes.voicekeyer.DvkAudioPlaybackSink
 import org.ea2oy.omnishack.modes.voicekeyer.DvkBank
 import org.ea2oy.omnishack.modes.voicekeyer.VoiceKeyerAudioProcessor
@@ -80,6 +81,8 @@ class OmniShackController(private val appContext: Context) {
         ctyDb = ctyDb,
         dialFreqProvider = { rigController.telemetry.value.frequencyHz }
     )
+
+    val js8Controller = Js8SessionController()
 
     val voiceKeyer = VoiceKeyerController(
         scope = scope,

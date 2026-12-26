@@ -69,9 +69,11 @@ dependencies {
     implementation(project(":modes:mode-api"))
     implementation(project(":modes:mode-ft"))
     implementation(project(":modes:mode-voicekeyer"))
+    implementation(project(":modes:mode-js8"))
     implementation(project(":features:feature-help-offline"))
     implementation(project(":features:feature-qsl"))
     implementation(project(":features:feature-satellites"))
+    implementation(project(":features:feature-portable"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
