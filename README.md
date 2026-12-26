@@ -17,7 +17,7 @@ Conecta tu emisora por USB-OTG, Bluetooth, red Wi-Fi o cable de audio y opera si
 [![Android 8.0–17](https://img.shields.io/badge/Android-8.0%20a%2017%20·%2016%20KB%20ELF-555)](#-instalar)
 [![Licencia GPL v3](https://img.shields.io/badge/licencia-GPL%20v3-blue)](LICENSE)
 
-[Qué incluye](#-qué-incluye) · [¿Sirve para mi radio?](#-sirve-para-mi-radio) · [Consola SDR y puente PC](#-consola-sdr-y-puente-pc) · [Instalar](#-instalar) · [Primeros pasos](#-primeros-pasos) · [Seguridad RF](#-seguridad-rf) · [Compilar](#-compilar-desde-el-código-fuente) · [English](#-english)
+[Pantallas](#-así-se-ve) · [Qué incluye](#-qué-incluye) · [¿Sirve para mi radio?](#-sirve-para-mi-radio) · [Consola SDR y puente PC](#-consola-sdr-y-puente-pc) · [Instalar](#-instalar) · [Primeros pasos](#-primeros-pasos) · [Seguridad RF](#-seguridad-rf) · [Compilar](#-compilar-desde-el-código-fuente) · [English](#-english)
 
 </div>
 
@@ -27,6 +27,42 @@ Conecta tu emisora por USB-OTG, Bluetooth, red Wi-Fi o cable de audio y opera si
 > Si la pruebas con tu transceptor, [cuéntame qué tal va](https://github.com/EA2OY/OmniShack/issues/new/choose): ayuda mucho a pulir perfiles de radio y cables reales.
 
 Hasta ahora, operar en Android desde el cuarto de radio o en portable obligaba a saltar de una app para FT8 a otra para SSTV, otra para satélites, otra para el log y otra para controlar la emisora. **OmniShack** reúne todo en un solo entorno modular con motor de audio **Oboe** a 48 kHz, cuatro librerías nativas **C++20 NDK** alineadas a páginas de 16 KB y una interfaz de instrumento pensada tanto para teléfonos veteranos (`320 dp`) como para tablets grandes en apaisado.
+
+---
+
+## 📺 Así se ve
+
+<table>
+<tr>
+<td width="25%" valign="top"><img src="docs/img/ft8_waterfall.png" alt="FT8, FT4, FT2 y WSPR con panadapter, cascada HD y tarjetas de decodificación" width="100%"><br><b>FT8 · FT4 · FT2 · WSPR</b><br>Panadapter 2D, cascada HD 512×144, secuenciador de 7 pasos y etiquetas POTA/SOTA/DXCC.</td>
+<td width="25%" valign="top"><img src="docs/img/rig_remote_icom.png" alt="Consola Remota SDR con piel Icom IC-7300 y espectro Catmull-Rom 1024px" width="100%"><br><b>Consola SDR · Icom</b><br>Espectro RF CI-V 0x27 reconstruido a 1024 px, medidores Po/SWR/ALC/Vd/Id y controles de radio.</td>
+<td width="25%" valign="top"><img src="docs/img/rig_remote_yaesu.png" alt="Consola Remota SDR con piel Yaesu FTX-1/FTDX10 y S-Meter arco analógico" width="100%"><br><b>Consola SDR · Yaesu</b><br>Piel Yaesu FTX-1/FTDX10 con S-Meter analógico de aguja luminosa y cascada 3D-DSS.</td>
+<td width="25%" valign="top"><img src="docs/img/satellites_radar.png" alt="Satélites y QO-100 con radar polar, brújula real y Doppler automático por CAT" width="100%"><br><b>Satélites y QO-100</b><br>Radar polar con brújula real compensada, Doppler CAT 1 Hz, FI de transverter y rotor <code>rotctld</code>.</td>
+</tr>
+</table>
+
+<details>
+<summary><b>Más pantallas (Voice Keyer, QSL WYSIWYG, Mapa Portable, Selector de Modos y Doctor)</b></summary>
+
+<br>
+
+<table>
+<tr>
+<td width="25%" valign="top"><img src="docs/img/voice_keyer.png" alt="Voice Keyer DVK con 8 memorias, seguro AIRE SEGURO y Auto-CQ" width="100%"><br><b>Voice Keyer (DVK)</b><br>4 bancos × 8 memorias (CI-V 0x28 u Oboe WAV), seguro <i>Aire Seguro</i> y aborto en &lt; 15 ms.</td>
+<td width="25%" valign="top"><img src="docs/img/qsl_designer.png" alt="Diseñador WYSIWYG de tarjetas QSL 140x90 mm con QR vectorial y etiquetas A4" width="100%"><br><b>QSL Manager y Etiquetas A4</b><br>Vista previa 140×90 mm con QR vectorial ZXing, impresión A4 2×2 y selector interactivo de etiquetas.</td>
+<td width="25%" valign="top"><img src="docs/img/portable_map.png" alt="Mapa táctico offline Qué hay cerca de mí con referencias POTA, SOTA y DME" width="100%"><br><b>Mapa Portable Offline</b><br>«¿Qué hay cerca de mí?» para POTA, SOTA, LLOTA, DME y repetidores con exportación GPX/CHIRP.</td>
+<td width="25%" valign="top"><img src="docs/img/doctor_help.png" alt="Doctor de Estación y manual técnico offline en español" width="100%"><br><b>Doctor de Estación</b><br>Verificación previa a TX (reloj UTC, audio Oboe, CAT) y manual técnico offline por emisora.</td>
+</tr>
+</table>
+
+<p align="center">
+  <img src="docs/img/mode_deck.png" alt="Selector de modo Mode Deck con las 10 suites de OmniShack" width="32%"><br>
+  <sub>Selector de modo (<i>Mode Deck</i>) con acceso en un toque a todas las suites.</sub>
+</p>
+
+</details>
+
+<sub>Capturas tomadas directamente en un POCO F6 real (Android 16) ejecutando OmniShack <code>v1.1.1</code>. En tablets como la Honor MagicPad 4 (3000×1920) se activa automáticamente el raíl lateral y la cabina de 3 paneles.</sub>
 
 ---
 
