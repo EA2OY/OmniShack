@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
@@ -124,6 +125,7 @@ import org.ea2oy.omnishack.modes.ft.FtModeRenderer
 import org.ea2oy.omnishack.modes.hfclassic.HfClassicScreen
 import org.ea2oy.omnishack.modes.js8.Js8ChatScreen
 import org.ea2oy.omnishack.modes.packetwinlink.PacketWinlinkScreen
+import org.ea2oy.omnishack.modes.sstv.SstvMode
 import org.ea2oy.omnishack.modes.sstv.SstvScreen
 import org.ea2oy.omnishack.modes.voicekeyer.VoiceKeyerScreen
 import org.ea2oy.omnishack.service.RadioForegroundService
@@ -133,6 +135,25 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var controller: OmniShackController
     private var pendingUsbPort: DiscoveredUsbSerialPort? = null
+    private var pendingSstvTxMode: SstvMode = SstvMode.PD120
+
+    private val sstvPhotoPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            contentResolver.openInputStream(uri)?.use { stream ->
+                val bmp = BitmapFactory.decodeStream(stream)
+                if (bmp != null) {
+                    val pcm = controller.sstvController.encodeBitmapToSstv12k(bmp, pendingSstvTxMode)
+                    controller.transmitPcm12kOverOboe(pcm, "TX SSTV Foto ${pendingSstvTxMode.displayName}")
+                    controller.sstvController.setStatus("Transmitiendo foto SSTV ${pendingSstvTxMode.displayName} (${pcm.size / 12_000}s)...")
+                }
+            }
+        }.onFailure { e ->
+            controller.sstvController.setStatus("Error cargando foto SSTV: ${e.message}")
+        }
+    }
 
     private val usbPermissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -203,6 +224,16 @@ class MainActivity : ComponentActivity() {
                         onConnectUsbPort = { port -> requestUsbPermissionAndConnect(port) },
                         onOpenGeoUri = { uri ->
                             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri))) }
+                        },
+                        onPickSstvPhoto = { mode ->
+                            pendingSstvTxMode = mode
+                            sstvPhotoPickerLauncher.launch("image/*")
+                        },
+                        onShareFile = { file, mime, title ->
+                            OmniExportHelper.shareFile(this, file, mime, title)
+                        },
+                        onPrintPdf = { file, jobName ->
+                            OmniExportHelper.printPdfFile(this, file, jobName)
                         }
                     )
                 }
@@ -304,10 +335,16 @@ private fun OmniShackRootScreen(
     controller: OmniShackController,
     widthSizeClass: WindowWidthSizeClass,
     onConnectUsbPort: (DiscoveredUsbSerialPort) -> Unit,
-    onOpenGeoUri: (String) -> Unit
+    onOpenGeoUri: (String) -> Unit,
+    onPickSstvPhoto: (SstvMode) -> Unit,
+    onShareFile: (java.io.File, String, String) -> Unit,
+    onPrintPdf: (java.io.File, String) -> Unit
 ) {
     var activeNavTab by remember { mutableIntStateOf(0) } // 0=Operar, 1=Log/QSL, 2=Radio, 3=Doctor
     var activeOperateSubTab by remember { mutableIntStateOf(0) } // Mode Deck ID (0..8)
+    LaunchedEffect(activeOperateSubTab) {
+        controller.setActiveOperateModeId(activeOperateSubTab)
+    }
     var showModeDeck by remember { mutableStateOf(false) }
     var showBandMatrix by remember { mutableStateOf(false) }
     var showContextualHelp by remember { mutableStateOf(false) }
@@ -470,9 +507,11 @@ private fun OmniShackRootScreen(
                                             height = if (useTabletRail) 204.dp else 152.dp,
                                             onTapFreq = { hz ->
                                                 ftRenderer.onWaterfallTap(hz, false, controller.ftDriver::onCommand)
+                                                controller.hfClassicSession.setRxFreqHz(hz)
                                             },
                                             onLongPressFreq = { hz ->
                                                 ftRenderer.onWaterfallTap(hz, true, controller.ftDriver::onCommand)
+                                                controller.hfClassicSession.setRxFreqHz(hz)
                                             }
                                         )
                                     }
@@ -483,21 +522,28 @@ private fun OmniShackRootScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                         7 -> PacketWinlinkScreen(
+                                            packetController = controller.packetController,
                                             myCallsign = ftState.myCallsign,
                                             myGrid = ftState.myGrid,
                                             onTuneFreqHz = { hz -> controller.tuneFrequencyDirectHz(hz) },
+                                            onTransmitAfskPcm12k = { pcm, label -> controller.transmitPcm12kOverOboe(pcm, label) },
                                             modifier = Modifier.weight(1f)
                                         )
                                         6 -> SstvScreen(
+                                            sstvController = controller.sstvController,
                                             myCallsign = ftState.myCallsign,
                                             myGrid = ftState.myGrid,
                                             onTuneSstvFreqHz = { hz -> controller.tuneFrequencyDirectHz(hz) },
+                                            onPickPhotoAndTransmit = onPickSstvPhoto,
+                                            onTransmitSstvTestBars = { mode -> controller.transmitSstvTestBars(mode) },
                                             modifier = Modifier.weight(1f)
                                         )
                                         5 -> HfClassicScreen(
+                                            session = controller.hfClassicSession,
                                             myCallsign = ftState.myCallsign,
                                             myGrid = ftState.myGrid,
                                             onSendNativeCwText = { txt -> controller.sendNativeCwText(txt) },
+                                            onTransmitPcm12k = { pcm, label -> controller.transmitPcm12kOverOboe(pcm, label) },
                                             modifier = Modifier.weight(1f)
                                         )
                                         4 -> PortableAndPropagationScreen(
@@ -511,9 +557,18 @@ private fun OmniShackRootScreen(
                                             widthSizeClass = widthSizeClass,
                                             onSelectSpeed = { controller.js8Controller.setSpeed(it) },
                                             onSelectThread = { controller.js8Controller.selectThread(it) },
-                                            onSendMessage = { thread, text -> controller.js8Controller.sendChatMessage(thread, text) },
-                                            onSendDirected = { target, cmd -> controller.js8Controller.sendDirectedAction(target, cmd, ftState.myGrid) },
-                                            onSendHeartbeat = { controller.js8Controller.sendHeartbeatNow() },
+                                            onSendMessage = { thread, text ->
+                                                val frames = controller.js8Controller.sendChatMessage(thread, text)
+                                                controller.transmitJs8FramesOverOboe(frames)
+                                            },
+                                            onSendDirected = { target, cmd ->
+                                                val frames = controller.js8Controller.sendDirectedAction(target, cmd, ftState.myGrid)
+                                                controller.transmitJs8FramesOverOboe(frames)
+                                            },
+                                            onSendHeartbeat = {
+                                                val hb = controller.js8Controller.sendHeartbeatNow()
+                                                controller.transmitJs8FramesOverOboe(listOf(hb))
+                                            },
                                             onSimulateJs8Traffic = { controller.js8Controller.injectSimulatedActivity() },
                                             modifier = Modifier.weight(1f)
                                         )
@@ -536,7 +591,7 @@ private fun OmniShackRootScreen(
                                             onToggleAutoTrim = {
                                                 controller.voiceKeyer.updateDspOptions { it.copy(autoTrimSilence = !it.autoTrimSilence) }
                                             },
-                                            onQuickSynthesizeDemoClip = { slot -> controller.synthesizeDemoDvkClip(slot) },
+                                            onToggleLiveMicRecordSlot = { slot -> controller.toggleLiveMicRecordDvkSlot(slot) },
                                             onAbort = { controller.voiceKeyer.abortImmediately() },
                                             modifier = Modifier.weight(1f)
                                         )
@@ -561,7 +616,11 @@ private fun OmniShackRootScreen(
                             }
                         }
 
-                        1 -> LogbookTabScreen(controller = controller)
+                        1 -> LogbookTabScreen(
+                            controller = controller,
+                            onShareFile = onShareFile,
+                            onPrintPdf = onPrintPdf
+                        )
 
                         2 -> RadioAudioSettingsScreen(
                             controller = controller,
@@ -836,7 +895,11 @@ private fun ContextualModeHelpSheet(
 }
 
 @Composable
-private fun LogbookTabScreen(controller: OmniShackController) {
+private fun LogbookTabScreen(
+    controller: OmniShackController,
+    onShareFile: (java.io.File, String, String) -> Unit,
+    onPrintPdf: (java.io.File, String) -> Unit
+) {
     val qsos by controller.logbookRepo.observeRecentQsos().collectAsState(initial = emptyList())
     val adifPreview by controller.lastExportedAdifPreview.collectAsState()
     val stacked by controller.stackedCallsigns.collectAsState()
@@ -869,8 +932,21 @@ private fun LogbookTabScreen(controller: OmniShackController) {
                 myGrid = ftState.myGrid,
                 qsos = qsos,
                 ctyDb = controller.ctyDb,
-                onExportSingleCardPdf = { spec, list -> controller.exportSingleQslPdf(spec, list) },
-                onExportA4ImpositionPdf = { spec, list -> controller.exportA4QslImpositionPdf(spec, list) },
+                onExportSingleCardPdf = { spec, list, print ->
+                    val f = controller.exportSingleQslPdfFile(spec, list)
+                    if (print) onPrintPdf(f, "OmniShack QSL 140x90") else onShareFile(f, "application/pdf", "Compartir Tarjeta QSL PDF")
+                    "PDF 140×90 mm listo: ${f.name}"
+                },
+                onExportA4ImpositionPdf = { spec, list, print ->
+                    val f = controller.exportA4QslImpositionPdfFile(spec, list)
+                    if (print) onPrintPdf(f, "OmniShack QSL A4 2x2") else onShareFile(f, "application/pdf", "Compartir Pliego A4 2×2")
+                    "PDF A4 2×2 listo: ${f.name}"
+                },
+                onExportA4LabelsPdf = { placed, tpl, print ->
+                    val f = controller.exportA4LabelsPdfFile(placed, tpl)
+                    if (print) onPrintPdf(f, "OmniShack Etiquetas ${tpl.id}") else onShareFile(f, "application/pdf", "Compartir Etiquetas A4")
+                    "PDF Etiquetas ${tpl.id} (${placed.size} etiq.) listo: ${f.name}"
+                },
                 modifier = Modifier.weight(1f)
             )
             return
@@ -930,8 +1006,12 @@ private fun LogbookTabScreen(controller: OmniShackController) {
 
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("ADIF", "CABRILLO", "EDI", "SOTA", "QDURE", "KML").forEach { fmt ->
-                OutlinedButton(onClick = { controller.exportLogFormatPreview(fmt) }) {
-                    Text(fmt, fontSize = 11.sp)
+                OutlinedButton(onClick = {
+                    controller.exportLogFormatToFileAndPreview(fmt) { file, mime ->
+                        onShareFile(file, mime, "Exportar $fmt OmniShack")
+                    }
+                }) {
+                    Text("↗ $fmt", fontSize = 11.sp)
                 }
             }
         }

@@ -39,14 +39,23 @@ import org.ea2oy.omnishack.core.model.RigModulation
 import org.ea2oy.omnishack.core.model.RigProfile
 import org.ea2oy.omnishack.core.sync.SyncFanOutEngine
 import org.ea2oy.omnishack.core.ui.WaterfallBitmapStore
+import org.ea2oy.omnishack.features.qsl.A4LabelSheetTemplate
+import org.ea2oy.omnishack.features.qsl.PlacedQslLabel
 import org.ea2oy.omnishack.features.qsl.QslCardRenderer
 import org.ea2oy.omnishack.features.qsl.QslCardSpec
+import org.ea2oy.omnishack.features.qsl.QslLabelAndThermalEngine
 import org.ea2oy.omnishack.modes.api.ModeCommand
 import org.ea2oy.omnishack.modes.api.QsoDraftBus
 import org.ea2oy.omnishack.modes.api.QsoDraftEvent
 import org.ea2oy.omnishack.modes.ft.FtModemDriver
 import org.ea2oy.omnishack.modes.ft.WsjtxUdpEmitter
+import org.ea2oy.omnishack.modes.hfclassic.HfClassicLiveSession
+import org.ea2oy.omnishack.modes.js8.Js8ProtocolCodec
 import org.ea2oy.omnishack.modes.js8.Js8SessionController
+import org.ea2oy.omnishack.modes.packetwinlink.PacketLiveController
+import org.ea2oy.omnishack.modes.sstv.SstvCodec
+import org.ea2oy.omnishack.modes.sstv.SstvLiveController
+import org.ea2oy.omnishack.modes.sstv.SstvMode
 import org.ea2oy.omnishack.modes.voicekeyer.DvkAudioPlaybackSink
 import org.ea2oy.omnishack.modes.voicekeyer.DvkBank
 import org.ea2oy.omnishack.modes.voicekeyer.VoiceKeyerAudioProcessor
@@ -83,6 +92,16 @@ class OmniShackController(private val appContext: Context) {
     )
 
     val js8Controller = Js8SessionController()
+    val hfClassicSession = HfClassicLiveSession()
+    val sstvController = SstvLiveController()
+    val packetController = PacketLiveController()
+
+    private val _activeOperateModeId = MutableStateFlow(0)
+    val activeOperateModeId: StateFlow<Int> = _activeOperateModeId.asStateFlow()
+
+    @Volatile
+    private var txAbortFlag = false
+    private var activeTxPcmJob: Job? = null
 
     val voiceKeyer = VoiceKeyerController(
         scope = scope,
@@ -314,6 +333,9 @@ class OmniShackController(private val appContext: Context) {
     }
 
     fun emergencyStopTx(reason: String = "Parada de emergencia") {
+        txAbortFlag = true
+        activeTxPcmJob?.cancel()
+        activeTxPcmJob = null
         ftDriver.onCommand(ModeCommand.AbortTxImmediately)
         voiceKeyer.abortImmediately(reason)
         audioEngine.setTune(false)
@@ -321,9 +343,92 @@ class OmniShackController(private val appContext: Context) {
         scope.launch { rigController.abortTxEmergency(reason) }
     }
 
+    fun setActiveOperateModeId(modeId: Int) {
+        _activeOperateModeId.value = modeId
+    }
+
+    /**
+     * Universal Real-Time Oboe TX + CAT PTT Transmitter for ALL 12 kHz digital modems
+     * (JS8, PSK31/63/125, RTTY, CW, SSTV, APRS Bell 202, FT):
+     * Linearly upsamples 12 kHz -> 48 kHz, engages CAT PTT with lead/tail guard, streams via Oboe TX,
+     * and guarantees instant abort on Volume-Down / ESC / STOP TX!
+     */
+    fun transmitPcm12kOverOboe(pcm12k: FloatArray, reason: String = "TX Digital") {
+        if (pcm12k.isEmpty()) return
+        activeTxPcmJob?.cancel()
+        txAbortFlag = false
+        val pcm48k = upsample12kTo48k(pcm12k)
+        activeTxPcmJob = scope.launch {
+            val prof = _selectedRigProfile.value
+            try {
+                rigController.setPtt(true)
+                delay(prof.txLeadMs.toLong().coerceAtLeast(15L))
+                audioEngine.startTx(_audioConfig.value)
+                val chunk = 1920 // 40 ms @ 48 kHz
+                var pos = 0
+                while (isActive && !txAbortFlag && pos < pcm48k.size) {
+                    val end = minOf(pos + chunk, pcm48k.size)
+                    audioEngine.writeTxSamples(pcm48k.copyOfRange(pos, end), end - pos)
+                    pos = end
+                    delay(38L)
+                }
+            } finally {
+                audioEngine.stopTx()
+                delay(prof.rxDelayMs.toLong().coerceAtLeast(15L))
+                rigController.setPtt(false)
+            }
+        }
+    }
+
+    private fun upsample12kTo48k(src12k: FloatArray): FloatArray {
+        val out = FloatArray(src12k.size * 4)
+        for (i in src12k.indices) {
+            val a = src12k[i]
+            val b = if (i + 1 < src12k.size) src12k[i + 1] else a
+            val base = i * 4
+            out[base] = a
+            out[base + 1] = a + 0.25f * (b - a)
+            out[base + 2] = a + 0.50f * (b - a)
+            out[base + 3] = a + 0.75f * (b - a)
+        }
+        return out
+    }
+
+    fun transmitJs8FramesOverOboe(frames: List<String>) {
+        if (frames.isEmpty()) return
+        val speed = js8Controller.state.value.speed
+        val freq = js8Controller.state.value.rxFreqHz
+        val pcm = Js8ProtocolCodec.synthesizePcm12k(frames.first(), speed = speed, baseFreqHz = freq)
+        transmitPcm12kOverOboe(pcm, "JS8 ${speed.name}")
+    }
+
+    fun transmitSstvTestBars(mode: SstvMode) {
+        val vis = SstvCodec.encodeVisHeader12k(mode)
+        val bars = IntArray(320) { x -> ((x / 46) * 42).coerceIn(0, 255) }
+        val line = SstvCodec.encodeLuminanceLine12k(bars, lineDurationMs = 100.0)
+        val total = FloatArray(vis.size + line.size * 24)
+        System.arraycopy(vis, 0, total, 0, vis.size)
+        for (r in 0 until 24) {
+            System.arraycopy(line, 0, total, vis.size + r * line.size, line.size)
+        }
+        sstvController.setStatus("Transmitiendo Carta de Ajuste ${mode.displayName} vía Oboe TX...")
+        transmitPcm12kOverOboe(total, "SSTV ${mode.displayName}")
+    }
+
+    fun toggleLiveMicRecordDvkSlot(slot1To8: Int) {
+        if (voiceKeyer.state.value.recordingSlotIndex == slot1To8) {
+            voiceKeyer.stopLiveMicRecordingAndSave()
+        } else {
+            if (!audioEngine.telemetry.value.rxStreamActive) {
+                startAudioRx()
+            }
+            voiceKeyer.startLiveMicRecording(slot1To8)
+        }
+    }
+
     fun synthesizeDemoDvkClip(slot1To8: Int) {
         val fs = VoiceKeyerAudioProcessor.SAMPLE_RATE_HZ
-        val len = fs // 1 second test speech-band modulated clip
+        val len = fs
         val buf = FloatArray(len) { i ->
             val env = sin(Math.PI * i / len)
             (0.45 * env * (sin(2.0 * Math.PI * 820.0 * i / fs) + 0.5 * sin(2.0 * Math.PI * 1450.0 * i / fs))).toFloat()
@@ -360,32 +465,44 @@ class OmniShackController(private val appContext: Context) {
         return nextCall
     }
 
-    fun exportSingleQslPdf(spec: QslCardSpec, qsos: List<QsoRecord>): String {
+    fun exportSingleQslPdfFile(spec: QslCardSpec, qsos: List<QsoRecord>): File {
         val out = File(appContext.filesDir, "qsl_exports/qsl_${System.currentTimeMillis()}.pdf")
-        QslCardRenderer.renderSingleCardPdf(spec, qsos, out)
-        return "PDF vectorial 140×90 mm generado: ${out.name}"
+        return QslCardRenderer.renderSingleCardPdf(spec, qsos, out)
     }
 
-    fun exportA4QslImpositionPdf(spec: QslCardSpec, qsos: List<QsoRecord>): String {
+    fun exportA4QslImpositionPdfFile(spec: QslCardSpec, qsos: List<QsoRecord>): File {
         val out = File(appContext.filesDir, "qsl_exports/qsl_a4_2x2_${System.currentTimeMillis()}.pdf")
         val batches = qsos.groupBy { it.call.uppercase() }.values.toList().ifEmpty { listOf(emptyList()) }
-        QslCardRenderer.renderA4Imposition2x2Pdf(spec, batches, out)
-        return "PDF A4 2×2 con marcas de corte generado: ${out.name}"
+        return QslCardRenderer.renderA4Imposition2x2Pdf(spec, batches, out)
     }
 
-    fun exportLogFormatPreview(format: String) {
+    fun exportA4LabelsPdfFile(placed: List<PlacedQslLabel>, template: A4LabelSheetTemplate): File {
+        val out = File(appContext.filesDir, "qsl_exports/labels_${template.id}_${System.currentTimeMillis()}.pdf")
+        return QslLabelAndThermalEngine.renderLabelsA4Pdf(placed, template, ftDriver.state.value.myCallsign, out)
+    }
+
+    fun exportLogFormatToFileAndPreview(format: String, onFileReady: (File, String) -> Unit = { _, _ -> }) {
         scope.launch {
             val all = logbookRepo.getAllQsosSnapshot()
             val ft = ftDriver.state.value
-            _lastExportedAdifPreview.value = when (format) {
-                "CABRILLO" -> LogExporters.exportCabrillo3(CabrilloHeader("EA-KING-SSB", ft.myCallsign, gridLocator = ft.myGrid), all)
-                "EDI" -> LogExporters.exportEdiReg1TestPerBand("URE V-UHF", ft.myCallsign, ft.myGrid.padEnd(6, 'A'), all).values.firstOrNull() ?: "(Sin QSOs)"
-                "SOTA" -> LogExporters.exportSotaCsvV2(ft.myCallsign, "EA2/BI-001", all)
-                "QDURE" -> LogExporters.exportQdureSummary(ft.myCallsign, all)
-                "KML" -> LogExporters.exportKmlMap("OmniShack Log", ft.myGrid, all)
-                else -> logbookRepo.exportAllToAdif()
+            val (ext, mime, content) = when (format) {
+                "CABRILLO" -> Triple("cbr", "text/plain", LogExporters.exportCabrillo3(CabrilloHeader("EA-KING-SSB", ft.myCallsign, gridLocator = ft.myGrid), all))
+                "EDI" -> Triple("edi", "text/plain", LogExporters.exportEdiReg1TestPerBand("URE V-UHF", ft.myCallsign, ft.myGrid.padEnd(6, 'A'), all).values.firstOrNull() ?: "(Sin QSOs)")
+                "SOTA" -> Triple("csv", "text/csv", LogExporters.exportSotaCsvV2(ft.myCallsign, "EA2/BI-001", all))
+                "QDURE" -> Triple("txt", "text/plain", LogExporters.exportQdureSummary(ft.myCallsign, all))
+                "KML" -> Triple("kml", "application/vnd.google-earth.kml+xml", LogExporters.exportKmlMap("OmniShack Log", ft.myGrid, all))
+                else -> Triple("adi", "text/plain", logbookRepo.exportAllToAdif())
             }
+            _lastExportedAdifPreview.value = content
+            val dir = File(appContext.filesDir, "log_exports").apply { mkdirs() }
+            val outFile = File(dir, "omnishack_${format.lowercase()}_${System.currentTimeMillis()}.$ext")
+            outFile.writeText(content)
+            onFileReady(outFile, mime)
         }
+    }
+
+    fun exportLogFormatPreview(format: String) {
+        exportLogFormatToFileAndPreview(format)
     }
 
     fun undoLastQso() {
@@ -420,9 +537,21 @@ class OmniShackController(private val appContext: Context) {
                 }
 
                 if (readCount > 0) {
+                    // 1) Feed live 48 kHz microphone capture into Voice Keyer DVK when recording
+                    if (voiceKeyer.state.value.recordingSlotIndex != null) {
+                        voiceKeyer.appendLiveMicSamples48k(rx48k, readCount)
+                    }
+                    // 2) Decimate 48 kHz -> 12 kHz and route live PCM to active digital mode!
                     val count12k = dspEngine.decimate48kTo12k(rx48k, readCount, rx12k)
                     if (count12k > 0) {
-                        ftDriver.onRxAudioSamples(rx12k.copyOf(count12k), 12_000, audioEngine.lastRxTimestampNs())
+                        val slice12k = rx12k.copyOf(count12k)
+                        when (_activeOperateModeId.value) {
+                            0 -> ftDriver.onRxAudioSamples(slice12k, 12_000, audioEngine.lastRxTimestampNs())
+                            5 -> hfClassicSession.feedRxPcm12k(slice12k)
+                            6 -> sstvController.feedRxPcm12k(slice12k)
+                            7 -> packetController.feedRxPcm12k(slice12k)
+                            else -> ftDriver.onRxAudioSamples(slice12k, 12_000, audioEngine.lastRxTimestampNs())
+                        }
                         if (dspEngine.computeWaterfallRow(rx12k, count12k, 12_000f, 3_200f, wfBins)) {
                             waterfallStore.pushRow(wfBins, _themeMode.value)
                         }
@@ -453,6 +582,8 @@ class OmniShackController(private val appContext: Context) {
 
     fun release() {
         dspLoopJob?.cancel()
+        activeTxPcmJob?.cancel()
+        packetController.release()
         gnssBridge.stop()
         ftDriver.stop()
         audioEngine.release()

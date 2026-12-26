@@ -234,6 +234,107 @@ object Ax25AprsKissCodec {
         }
         return out
     }
+
+    /**
+     * Real Bell 202 1200 bps AFSK Demodulator @ 12 kHz PCM (10 samples/bit):
+     * Correlates 1200 Hz (Mark) vs 2200 Hz (Space), decodes NRZI transitions, strips HDLC 0x7E flags,
+     * removes HDLC zero-bit stuffing, verifies CRC-16-CCITT FCS, and returns decoded AX.25 UI frames!
+     */
+    fun demodulateBell202Afsk12k(pcm12k: FloatArray): List<Ax25UiFrame> {
+        val samplesPerBit = 10
+        if (pcm12k.size < samplesPerBit * 160) return emptyList()
+        val twoPi = 2.0 * PI
+        val wMark = twoPi * 1200.0 / 12_000.0
+        val wSpace = twoPi * 2200.0 / 12_000.0
+
+        val decodedFrames = mutableListOf<Ax25UiFrame>()
+        val seenHashes = HashSet<Int>()
+
+        // Try phase offsets 0..9 in steps of 2 to achieve bit clock lock
+        for (phaseOff in 0 until samplesPerBit step 2) {
+            val numBits = (pcm12k.size - phaseOff) / samplesPerBit
+            if (numBits < 128) continue
+
+            var prevToneMark = true
+            var shiftReg = 0
+            var inFrame = false
+            val rawFrameBits = ArrayList<Int>(4096)
+
+            for (bIdx in 0 until numBits) {
+                val off = phaseOff + bIdx * samplesPerBit
+                var mI = 0.0; var mQ = 0.0
+                var sI = 0.0; var sQ = 0.0
+                for (k in 0 until samplesPerBit) {
+                    val v = pcm12k[off + k].toDouble()
+                    mI += v * kotlin.math.cos(wMark * k)
+                    mQ += v * sin(wMark * k)
+                    sI += v * kotlin.math.cos(wSpace * k)
+                    sQ += v * sin(wSpace * k)
+                }
+                val isMark = (mI * mI + mQ * mQ) >= (sI * sI + sQ * sQ)
+                // NRZI decode: same tone = 1, tone change = 0
+                val bit = if (isMark == prevToneMark) 1 else 0
+                prevToneMark = isMark
+
+                shiftReg = ((shiftReg ushr 1) or (bit shl 7)) and 0xFF
+                if (shiftReg == 0x7E) {
+                    // Drop the 7 leading bits of this closing 0x7E flag from rawFrameBits
+                    if (inFrame && rawFrameBits.size >= 150) {
+                        val validCount = rawFrameBits.size - 7
+                        val frameBuf = ByteArrayOutputStream()
+                        var ones = 0
+                        var curByte = 0
+                        var bitPos = 0
+                        var aborted = false
+                        for (i in 0 until validCount) {
+                            val b = rawFrameBits[i]
+                            if (ones == 5) {
+                                if (b == 0) {
+                                    ones = 0
+                                    continue // Strip HDLC zero-stuffed bit
+                                } else {
+                                    aborted = true
+                                    break
+                                }
+                            }
+                            if (b == 1) ones++ else ones = 0
+                            curByte = curByte or (b shl bitPos)
+                            bitPos++
+                            if (bitPos == 8) {
+                                frameBuf.write(curByte)
+                                curByte = 0
+                                bitPos = 0
+                            }
+                        }
+                        if (!aborted && frameBuf.size() >= 18) {
+                            val bytes = frameBuf.toByteArray()
+                            val payload = bytes.copyOf(bytes.size - 2)
+                            val rxFcs = (bytes[bytes.size - 2].toInt() and 0xFF) or ((bytes[bytes.size - 1].toInt() and 0xFF) shl 8)
+                            if (crc16Ccitt(payload) == rxFcs) {
+                                val h = payload.contentHashCode()
+                                if (seenHashes.add(h)) {
+                                    decodeAx25UiFrame(payload)?.let { decodedFrames.add(it) }
+                                }
+                            }
+                        }
+                    }
+                    inFrame = true
+                    rawFrameBits.clear()
+                    continue
+                }
+
+                if (inFrame) {
+                    rawFrameBits.add(bit)
+                    if (rawFrameBits.size > 3500) {
+                        inFrame = false
+                        rawFrameBits.clear()
+                    }
+                }
+            }
+            if (decodedFrames.isNotEmpty()) break
+        }
+        return decodedFrames
+    }
 }
 
 /**

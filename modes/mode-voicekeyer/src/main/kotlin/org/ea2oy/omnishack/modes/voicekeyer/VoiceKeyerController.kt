@@ -116,9 +116,64 @@ class VoiceKeyerController(
     private var activePlayJob: Job? = null
     @Volatile
     private var abortRequested = false
+    private val recordingLock = Any()
+    private val recordedChunks = ArrayList<FloatArray>()
+    private var recordedSampleCount = 0
 
     fun selectBank(bank: DvkBank) {
         _state.update { it.copy(activeBank = bank) }
+    }
+
+    fun startLiveMicRecording(slotIndex1To8: Int) {
+        abortImmediately("Iniciando grabación micrófono")
+        synchronized(recordingLock) {
+            recordedChunks.clear()
+            recordedSampleCount = 0
+        }
+        _state.update {
+            it.copy(
+                recordingSlotIndex = slotIndex1To8,
+                statusMessage = "● GRABANDO MIC 48 kHz -> ${it.activeBank.label} #$slotIndex1To8 (toca otra vez para guardar)"
+            )
+        }
+    }
+
+    /** Called continuously from Oboe 48 kHz RX loop while recordingSlotIndex != null (max 15s). */
+    fun appendLiveMicSamples48k(samples: FloatArray, count: Int) {
+        if (_state.value.recordingSlotIndex == null || count <= 0) return
+        val maxSamples = VoiceKeyerAudioProcessor.SAMPLE_RATE_HZ * 15
+        synchronized(recordingLock) {
+            if (recordedSampleCount >= maxSamples) return
+            val take = minOf(count, maxSamples - recordedSampleCount)
+            recordedChunks.add(samples.copyOf(take))
+            recordedSampleCount += take
+        }
+    }
+
+    fun stopLiveMicRecordingAndSave(): File? {
+        val slotIdx = _state.value.recordingSlotIndex ?: return null
+        val bank = _state.value.activeBank
+        val merged: FloatArray
+        synchronized(recordingLock) {
+            merged = FloatArray(recordedSampleCount)
+            var pos = 0
+            for (c in recordedChunks) {
+                System.arraycopy(c, 0, merged, pos, c.size)
+                pos += c.size
+            }
+            recordedChunks.clear()
+            recordedSampleCount = 0
+        }
+        if (merged.size < VoiceKeyerAudioProcessor.SAMPLE_RATE_HZ / 10) {
+            _state.update {
+                it.copy(
+                    recordingSlotIndex = null,
+                    statusMessage = "Grabación demasiado corta (comprueba permiso Micrófono/Audio RX)"
+                )
+            }
+            return null
+        }
+        return saveProcessedRecording(bank, slotIdx, merged)
     }
 
     fun setBackendMode(mode: DvkBackendMode) {

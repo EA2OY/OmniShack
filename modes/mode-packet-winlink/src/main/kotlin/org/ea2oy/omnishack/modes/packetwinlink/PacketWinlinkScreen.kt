@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -15,6 +17,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,33 +30,45 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun PacketWinlinkScreen(
+    packetController: PacketLiveController,
     myCallsign: String,
     myGrid: String,
     onTuneFreqHz: (Long) -> Unit,
+    onTransmitAfskPcm12k: (FloatArray, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val liveState by packetController.state.collectAsState()
     var pathPreset by remember { mutableStateOf("WIDE1-1,WIDE2-1") }
     var targetCall by remember { mutableStateOf("EA2RCF-10") }
     var msgText by remember { mutableStateOf("QRV PORTABLE OMNISHACK") }
     var ardopBw by remember { mutableStateOf(ArdopBandwidth.BW_500) }
-    var outputLog by remember { mutableStateOf("TNC Software AX.25 1200 bps / KISS :8001 / Winlink ARDOP listo.") }
 
     Column(
         modifier = modifier.fillMaxSize().padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Packet / APRS (144.800 & ISS 145.825) + Winlink ARDOP + ICS-213", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text("Packet / APRS Live TNC (144.800 & ISS 145.825) + KISS :8001 + Winlink", fontWeight = FontWeight.Bold, fontSize = 13.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = { onTuneFreqHz(144_800_000L); pathPreset = "WIDE1-1,WIDE2-1" }) {
-                Text("APRS EU 144.800", fontSize = 10.sp)
+                Text("144.800 EU", fontSize = 10.sp)
             }
             OutlinedButton(onClick = { onTuneFreqHz(145_825_000L); pathPreset = "ARISS" }) {
-                Text("ISS APRS 145.825", fontSize = 10.sp)
+                Text("ISS 145.825", fontSize = 10.sp)
             }
+            FilterChip(
+                selected = liveState.kissServerRunning,
+                onClick = {
+                    packetController.toggleKissServer { ax25 ->
+                        val pcm = Ax25AprsKissCodec.synthesizeBell202Afsk12k(ax25)
+                        onTransmitAfskPcm12k(pcm, "KISS TCP TX")
+                    }
+                },
+                label = { Text(if (liveState.kissServerRunning) "KISS :${liveState.kissPort} ON" else "KISS OFF", fontSize = 10.sp) }
+            )
             FilterChip(
                 selected = ardopBw == ArdopBandwidth.BW_500,
                 onClick = { ardopBw = if (ardopBw == ArdopBandwidth.BW_500) ArdopBandwidth.BW_2000 else ArdopBandwidth.BW_500 },
-                label = { Text("ARDOP ${ardopBw.hz}Hz", fontSize = 10.sp) }
+                label = { Text("ARDOP ${ardopBw.hz}", fontSize = 10.sp) }
             )
         }
 
@@ -86,11 +101,12 @@ fun PacketWinlinkScreen(
                     )
                     val raw = Ax25AprsKissCodec.encodeAx25UiFrame(frame)
                     val pcm = Ax25AprsKissCodec.synthesizeBell202Afsk12k(raw)
-                    outputLog = "AX.25 UI (${raw.size} B) -> AFSK Bell 202 (${pcm.size} muestras @ 12 kHz)\nRuta: $pathPreset\nInfo: $info"
+                    onTransmitAfskPcm12k(pcm, "TX APRS Bell 202 ($pathPreset)")
+                    packetController.setStatus("TX Oboe AFSK Bell 202 (${raw.size} B, ${pcm.size} muestras) -> $info")
                 },
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Emitir APRS", fontSize = 11.sp)
+                Text("TX APRS Oboe", fontSize = 11.sp)
             }
             OutlinedButton(
                 onClick = {
@@ -98,7 +114,7 @@ fun PacketWinlinkScreen(
                         myCallsign, targetCall,
                         Ics213EmergencyForm("EMCOMM-EA", targetCall, myCallsign, "Situación", "2026-12-26", "1200", msgText, myCallsign)
                     )
-                    outputLog = WinlinkAndEmcommCodec.formatB2fMessage(draft)
+                    packetController.setStatus(WinlinkAndEmcommCodec.formatB2fMessage(draft))
                 },
                 modifier = Modifier.weight(1f)
             ) {
@@ -106,8 +122,17 @@ fun PacketWinlinkScreen(
             }
         }
 
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.weight(1f).fillMaxWidth()) {
-            Text(outputLog, fontFamily = FontFamily.Monospace, fontSize = 10.sp, modifier = Modifier.padding(10.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
+            Text(liveState.statusLog, fontFamily = FontFamily.Monospace, fontSize = 10.sp, modifier = Modifier.padding(8.dp))
+        }
+
+        Text("Tramas RX Bell 202 Decodificadas (${liveState.decodedPackets.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(liveState.decodedPackets) { pkt ->
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
+                    Text(pkt, fontFamily = FontFamily.Monospace, fontSize = 10.sp, modifier = Modifier.padding(6.dp))
+                }
+            }
         }
     }
 }

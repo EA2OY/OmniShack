@@ -219,4 +219,88 @@ object Js8ProtocolCodec {
         }
         return out
     }
+
+    /**
+     * Real 12 kHz 8-FSK Costas-verified JS8 Frame Demodulator:
+     * Correlates all 8 tone frequencies across each symbol period, checks Costas sync match score,
+     * and unpacks the 58 3-bit payload symbols back into the 12-character ASCII frame.
+     */
+    fun decodePcm12k(
+        pcm12k: FloatArray,
+        speed: Js8Speed,
+        baseFreqHz: Float = 1500f
+    ): Pair<String, Int>? {
+        val nSps = (speed.symbolDurationSec * 12_000.0).roundToInt()
+        if (pcm12k.size < TOTAL_SYMBOLS * nSps) return null
+
+        val detected = IntArray(TOTAL_SYMBOLS)
+        var sigEnergySum = 0.0
+        var noiseEnergySum = 0.0
+        val twoPi = 2.0 * PI
+
+        for (symIdx in 0 until TOTAL_SYMBOLS) {
+            val off = symIdx * nSps
+            var bestTone = 0
+            var bestMag = -1.0
+            var totalMag = 0.0
+            for (tone in 0 until 8) {
+                val freq = baseFreqHz + tone * speed.toneSpacingHz
+                val w = twoPi * freq / 12_000.0
+                var sI = 0.0
+                var sQ = 0.0
+                for (i in 0 until nSps) {
+                    val v = pcm12k[off + i].toDouble()
+                    sI += v * kotlin.math.cos(w * i)
+                    sQ += v * sin(w * i)
+                }
+                val mag = kotlin.math.sqrt(sI * sI + sQ * sQ)
+                totalMag += mag
+                if (mag > bestMag) {
+                    bestMag = mag
+                    bestTone = tone
+                }
+            }
+            detected[symIdx] = bestTone
+            sigEnergySum += bestMag
+            noiseEnergySum += ((totalMag - bestMag) / 7.0).coerceAtLeast(1e-6)
+        }
+
+        // Verify Costas 7-symbol sync arrays (start, mid, end -> 21 sync symbols)
+        var costasHits = 0
+        for (i in 0 until 7) {
+            if (detected[i] == COSTAS_START[i]) costasHits++
+            if (detected[36 + i] == COSTAS_MID[i]) costasHits++
+            if (detected[72 + i] == COSTAS_END[i]) costasHits++
+        }
+        if (costasHits < 15) return null
+
+        // Unpack 58 3-bit symbols back into 12 ASCII bytes (96 bits)
+        val bits = ArrayList<Int>(58 * 3)
+        for (i in 7 until 36) {
+            val s = detected[i]
+            bits.add((s ushr 2) and 1)
+            bits.add((s ushr 1) and 1)
+            bits.add(s and 1)
+        }
+        for (i in 43 until 72) {
+            val s = detected[i]
+            bits.add((s ushr 2) and 1)
+            bits.add((s ushr 1) and 1)
+            bits.add(s and 1)
+        }
+        val outBytes = ByteArray(MAX_CHARS_PER_FRAME)
+        for (bIdx in 0 until MAX_CHARS_PER_FRAME) {
+            var v = 0
+            for (bit in 0 until 8) {
+                v = (v shl 1) or bits[bIdx * 8 + bit]
+            }
+            outBytes[bIdx] = (v and 0x7F).toByte()
+        }
+        val text = String(outBytes, Charsets.US_ASCII).trimEnd()
+        if (text.isBlank()) return null
+
+        val snrRatio = (sigEnergySum / noiseEnergySum.coerceAtLeast(1e-6)).coerceIn(0.1, 100.0)
+        val snrDb = (20.0 * kotlin.math.log10(snrRatio) - 18.0).roundToInt().coerceIn(-24, 20)
+        return text to snrDb
+    }
 }

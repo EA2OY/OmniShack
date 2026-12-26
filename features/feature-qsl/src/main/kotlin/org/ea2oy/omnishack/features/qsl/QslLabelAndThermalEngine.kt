@@ -1,8 +1,15 @@
 package org.ea2oy.omnishack.features.qsl
 
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
 import kotlinx.serialization.Serializable
 import org.ea2oy.omnishack.core.model.QsoRecord
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.roundToInt
 
 @Serializable
 data class A4LabelSheetTemplate(
@@ -200,5 +207,60 @@ object QslLabelAndThermalEngine {
         // GS V 66 0 (Partial cut)
         out.write(byteArrayOf(0x1D, 0x56, 0x42, 0x00))
         return out.toByteArray()
+    }
+
+    /**
+     * Renders millimeter-accurate A4 European QSL Label Sheets (Apli/Herma/Avery/gLabels) to printable PDF.
+     */
+    fun renderLabelsA4Pdf(
+        placedLabels: List<PlacedQslLabel>,
+        template: A4LabelSheetTemplate,
+        myCallsign: String,
+        outFile: File
+    ): File {
+        outFile.parentFile?.mkdirs()
+        val pageW = QslCardSpec.mmToPoints(template.pageWidthMm).roundToInt()
+        val pageH = QslCardSpec.mmToPoints(template.pageHeightMm).roundToInt()
+        val doc = PdfDocument()
+
+        val byPage = placedLabels.groupBy { it.pageIndex0 }.ifEmpty { mapOf(0 to emptyList()) }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.LTGRAY
+            style = Paint.Style.STROKE
+            strokeWidth = 0.4f
+        }
+        val callPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = 10f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.DKGRAY
+            textSize = 7.2f
+            typeface = Typeface.MONOSPACE
+        }
+
+        for ((pageIdx, labels) in byPage.toSortedMap()) {
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageIdx + 1).create())
+            val c = page.canvas
+            for (lbl in labels) {
+                val x = QslCardSpec.mmToPoints(lbl.xMm)
+                val y = QslCardSpec.mmToPoints(lbl.yMm)
+                val w = QslCardSpec.mmToPoints(lbl.widthMm)
+                val h = QslCardSpec.mmToPoints(lbl.heightMm)
+                c.drawRect(x, y, x + w, y + h, borderPaint)
+                val viaSuffix = lbl.viaManager?.let { " via $it" } ?: ""
+                c.drawText("TO: ${lbl.callsign}$viaSuffix", x + 6f, y + 14f, callPaint)
+                c.drawText("DE ${myCallsign.uppercase()}  DATE     UTC  BND  MODE  RST", x + 6f, y + 24f, bodyPaint)
+                lbl.qsos.take(template.maxQsosPerLabel).forEachIndexed { idx, q ->
+                    val row = "${q.qsoDate} ${q.timeOn.take(4)} ${q.band.padEnd(4)} ${(q.submode ?: q.mode).padEnd(5)} ${q.rstSent}"
+                    c.drawText(row, x + 6f, y + 34f + idx * 9.5f, bodyPaint)
+                }
+            }
+            doc.finishPage(page)
+        }
+        FileOutputStream(outFile).use { doc.writeTo(it) }
+        doc.close()
+        return outFile
     }
 }

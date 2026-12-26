@@ -57,8 +57,9 @@ fun QslManagerScreen(
     myGrid: String,
     qsos: List<QsoRecord>,
     ctyDb: CtyDatDatabase?,
-    onExportSingleCardPdf: (QslCardSpec, List<QsoRecord>) -> String,
-    onExportA4ImpositionPdf: (QslCardSpec, List<QsoRecord>) -> String,
+    onExportSingleCardPdf: (QslCardSpec, List<QsoRecord>, Boolean) -> String,
+    onExportA4ImpositionPdf: (QslCardSpec, List<QsoRecord>, Boolean) -> String,
+    onExportA4LabelsPdf: (List<PlacedQslLabel>, A4LabelSheetTemplate, Boolean) -> String = { _, _, _ -> "PDF etiquetas generado" },
     modifier: Modifier = Modifier
 ) {
     val radioColors = LocalOmniRadioColors.current
@@ -104,24 +105,33 @@ fun QslManagerScreen(
                     )
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(
                     onClick = {
                         OmniHaptics.confirm(view)
-                        lastActionStatus = onExportSingleCardPdf(spec, qsos.take(4))
+                        lastActionStatus = onExportSingleCardPdf(spec, qsos.take(4), false)
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("PDF 140×90 mm", fontSize = 12.sp)
+                    Text("Compartir 140×90", fontSize = 11.sp)
                 }
                 OutlinedButton(
                     onClick = {
                         OmniHaptics.confirm(view)
-                        lastActionStatus = onExportA4ImpositionPdf(spec, qsos)
+                        lastActionStatus = onExportSingleCardPdf(spec, qsos.take(4), true)
+                    },
+                    modifier = Modifier.weight(0.9f)
+                ) {
+                    Text("Imprimir", fontSize = 11.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        OmniHaptics.confirm(view)
+                        lastActionStatus = onExportA4ImpositionPdf(spec, qsos, true)
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("A4 2×2 Guillo.", fontSize = 12.sp)
+                    Text("Imprimir A4 2×2", fontSize = 11.sp)
                 }
             }
             lastActionStatus?.let {
@@ -163,6 +173,26 @@ fun QslManagerScreen(
                             startLabelIndex = it
                         }
                     )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                OmniHaptics.confirm(view)
+                                lastActionStatus = onExportA4LabelsPdf(placedLabels, selectedLabelTemplate, true)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Imprimir Etiquetas A4", fontSize = 11.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                OmniHaptics.confirm(view)
+                                lastActionStatus = onExportA4LabelsPdf(placedLabels, selectedLabelTemplate, false)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Compartir PDF A4", fontSize = 11.sp)
+                        }
+                    }
                 }
             }
         }

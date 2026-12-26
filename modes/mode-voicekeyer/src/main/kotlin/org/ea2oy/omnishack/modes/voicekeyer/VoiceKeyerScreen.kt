@@ -69,7 +69,7 @@ fun VoiceKeyerScreen(
     onToggleAutoCq: (Boolean, Int) -> Unit,
     onToggleBandpass: () -> Unit,
     onToggleAutoTrim: () -> Unit,
-    onQuickSynthesizeDemoClip: (Int) -> Unit,
+    onToggleLiveMicRecordSlot: (Int) -> Unit,
     onAbort: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -199,12 +199,15 @@ fun VoiceKeyerScreen(
         ) {
             items(state.activeBankSlots, key = { "${it.bank}_${it.index1To8}" }) { slot ->
                 val isPlaying = state.playingSlotIndex == slot.index1To8
+                val isRecording = state.recordingSlotIndex == slot.index1To8
                 val padBorder = when {
+                    isRecording -> radioColors.txActiveRed
                     isPlaying -> radioColors.txActiveRed
                     editRecordMode -> radioColors.txArmedAmber
                     else -> radioColors.borderHairline
                 }
                 val padBg = when {
+                    isRecording -> radioColors.txActiveRed.copy(alpha = 0.88f)
                     isPlaying -> radioColors.txActiveRed
                     editRecordMode -> radioColors.surfaceElevated
                     else -> Color(slot.colorHex).copy(alpha = 0.85f)
@@ -214,7 +217,7 @@ fun VoiceKeyerScreen(
                     onClick = {
                         if (editRecordMode) {
                             OmniHaptics.confirm(view)
-                            onQuickSynthesizeDemoClip(slot.index1To8)
+                            onToggleLiveMicRecordSlot(slot.index1To8)
                         } else {
                             OmniHaptics.tick(view)
                             onTriggerSlot(slot.index1To8)
@@ -222,7 +225,7 @@ fun VoiceKeyerScreen(
                     },
                     color = padBg,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(if (isPlaying || editRecordMode) 2.dp else 1.dp, padBorder),
+                    border = BorderStroke(if (isPlaying || isRecording || editRecordMode) 2.dp else 1.dp, padBorder),
                     modifier = Modifier.height(94.dp)
                 ) {
                     Column(
@@ -235,32 +238,31 @@ fun VoiceKeyerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "F${slot.index1To8}",
+                                text = if (isRecording) "● REC F${slot.index1To8}" else "F${slot.index1To8}",
                                 style = OmniInstrumentTextStyles.telemetry.copy(fontWeight = FontWeight.ExtraBold),
-                                color = if (editRecordMode) radioColors.txArmedAmber else Color.White.copy(alpha = 0.85f)
+                                color = if (isRecording) Color.White else if (editRecordMode) radioColors.txArmedAmber else Color.White.copy(alpha = 0.85f)
                             )
                             Icon(
                                 imageVector = if (editRecordMode) Icons.Rounded.Mic else Icons.Rounded.GraphicEq,
                                 contentDescription = null,
-                                tint = if (editRecordMode) radioColors.txArmedAmber else Color.White.copy(alpha = 0.8f),
+                                tint = if (isRecording) Color.White else if (editRecordMode) radioColors.txArmedAmber else Color.White.copy(alpha = 0.8f),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                         Text(
                             text = slot.label,
-                            color = if (editRecordMode) radioColors.vfoPrimaryText else Color.White,
+                            color = if (editRecordMode && !isRecording) radioColors.vfoPrimaryText else Color.White,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 13.sp
                         )
                         Text(
-                            text = if (editRecordMode) {
-                                "Pulsa para grabar/generar clip"
-                            } else if (slot.hasRecording) {
-                                "${slot.durationMs} ms WAV listo"
-                            } else {
-                                "Disparo CI-V 0x28 nativo"
+                            text = when {
+                                isRecording -> "HABLA AL MIC · Toca para GUARDAR"
+                                editRecordMode -> "Toca para GRABAR MIC 48 kHz"
+                                slot.hasRecording -> "${slot.durationMs} ms WAV listo"
+                                else -> "Disparo CI-V 0x28 nativo"
                             },
-                            color = if (editRecordMode) radioColors.txArmedAmber else Color.White.copy(alpha = 0.8f),
+                            color = if (isRecording) Color.White else if (editRecordMode) radioColors.txArmedAmber else Color.White.copy(alpha = 0.8f),
                             fontSize = 10.sp
                         )
                     }
