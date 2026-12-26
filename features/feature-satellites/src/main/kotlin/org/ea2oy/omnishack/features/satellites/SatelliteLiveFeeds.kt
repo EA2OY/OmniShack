@@ -80,4 +80,45 @@ class SatelliteLiveFeedsClient(
         }
         return AmsatStatusSummary(satName, health, recentStatusTokens.size)
     }
+
+    /**
+     * Fetches fresh CelesTrak Amateur Radio OMM JSON (supports NORAD IDs >= 100,000) and merges
+     * updated Keplerian elements onto BuiltInSatelliteCatalog preserving transponders & LoTW names.
+     */
+    fun fetchAndMergeCelesTrakOmm(
+        endpointUrl: String = CELESTRAK_AMATEUR_OMM_URL,
+        baseCatalog: List<OrbitalElements> = BuiltInSatelliteCatalog.all
+    ): Pair<List<OrbitalElements>, Int> {
+        val req = Request.Builder().url(endpointUrl).get().build()
+        return runCatching {
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return baseCatalog to 0
+                val body = resp.body?.string().orEmpty()
+                val ommList = json.decodeFromString<List<CelesTrakOmmJson>>(body)
+                val byNorad = ommList.associateBy { it.noradCatId }
+                var updated = 0
+                val merged = baseCatalog.map { existing ->
+                    val fresh = byNorad[existing.noradId]
+                    if (fresh != null && !existing.isGeostationary) {
+                        updated++
+                        val parsed = OrbitalEngine.parseOmmJson(json.encodeToString(CelesTrakOmmJson.serializer(), fresh), existing.lotwSatName)
+                        existing.copy(
+                            epochUtcMillis = parsed.epochUtcMillis,
+                            inclinationDeg = parsed.inclinationDeg,
+                            raanDeg = parsed.raanDeg,
+                            eccentricity = parsed.eccentricity,
+                            argPerigeeDeg = parsed.argPerigeeDeg,
+                            meanAnomalyDeg = parsed.meanAnomalyDeg,
+                            meanMotionRevPerDay = parsed.meanMotionRevPerDay
+                        )
+                    } else existing
+                }
+                merged to updated
+            }
+        }.getOrElse { baseCatalog to 0 }
+    }
+
+    companion object {
+        const val CELESTRAK_AMATEUR_OMM_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=amateur&FORMAT=json"
+    }
 }

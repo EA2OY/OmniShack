@@ -1,5 +1,11 @@
 package org.ea2oy.omnishack.features.satellites
 
+import android.content.Context
+import android.hardware.GeomagneticField
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
@@ -18,27 +24,36 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.ea2oy.omnishack.core.awards.MaidenheadGrid
 import org.ea2oy.omnishack.core.ui.LocalOmniRadioColors
 import org.ea2oy.omnishack.core.ui.OmniInstrumentTextStyles
@@ -51,21 +66,62 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Upgraded Amateur Satellite Cockpit (Carbon HMI §5.5):
- * - Polar Radar with N/E/S/O cardinal labels + full predicted AOS -> TCA -> LOS pass arc!
- * - Dual-VFO Uplink/Downlink tabular cards with Doppler shift & QO-100 transverter FI
- * - Responsive 2-column layout on Expanded Tablets (Honor MagicPad 4)
+ * Full Amateur Satellite Cockpit (Bloque B1):
+ * - Polar Radar with N/E/S/O + predicted AOS->TCA->LOS pass arc + LIVE Phone Compass Heading Arrow!
+ * - Live CelesTrak OMM JSON (NORAD >= 100k) Updater
+ * - Automatic 1 Hz Doppler CAT Tracking Loop respecting Half-Duplex TX Freeze
+ * - Az/El Antenna Rotator Panel (rotctld TCP :4533 + GS-232B + Flip 180°)
  */
 @Composable
 fun SatelliteTrackerScreen(
     myGrid: String,
     widthSizeClass: WindowWidthSizeClass = WindowWidthSizeClass.Compact,
+    isRigTransmitting: Boolean = false,
     onTuneRadioFrequencyHz: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val radioColors = LocalOmniRadioColors.current
-    var selectedSat by remember { mutableStateOf(BuiltInSatelliteCatalog.QO_100) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val liveFeeds = remember { SatelliteLiveFeedsClient() }
+
+    var catalog by remember { mutableStateOf(BuiltInSatelliteCatalog.all) }
+    var selectedNoradId by remember { mutableStateOf(BuiltInSatelliteCatalog.QO_100.noradId) }
+    val selectedSat = remember(catalog, selectedNoradId) {
+        catalog.firstOrNull { it.noradId == selectedNoradId } ?: catalog.first()
+    }
     var nowUtcMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var autoDopplerCat by remember { mutableStateOf(false) }
+    var compassHeadingDeg by remember { mutableFloatStateOf(-1f) }
+    var ommStatus by remember { mutableStateOf("Catálogo local listo (${catalog.size} satélites)") }
+    var rotctldHost by remember { mutableStateOf("192.168.1.100") }
+    var rotctldPort by remember { mutableStateOf("4533") }
+    var flipMode180 by remember { mutableStateOf(false) }
+    var rotatorStatus by remember { mutableStateOf("Rotor en espera (rotctld :4533 / GS-232B)") }
+
+    val obs = remember(myGrid) { MaidenheadGrid.toLatLon(myGrid) ?: MaidenheadGrid.toLatLon("IN92")!! }
+
+    // Real Android Hardware Compass Sensor (Rotation Vector + GeomagneticField true-north declination!)
+    DisposableEffect(context, obs) {
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val rotSensor = sm?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        val listener = object : SensorEventListener {
+            val rotMatrix = FloatArray(9)
+            val orientation = FloatArray(3)
+            override fun onSensorChanged(event: SensorEvent) {
+                SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
+                SensorManager.getOrientation(rotMatrix, orientation)
+                val magAz = Math.toDegrees(orientation[0].toDouble()).toFloat()
+                val decl = GeomagneticField(obs.lat.toFloat(), obs.lon.toFloat(), 50f, System.currentTimeMillis()).declination
+                compassHeadingDeg = ((magAz + decl) % 360f + 360f) % 360f
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        if (sm != null && rotSensor != null) {
+            sm.registerListener(listener, rotSensor, SensorManager.SENSOR_DELAY_UI)
+        }
+        onDispose { sm?.unregisterListener(listener) }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -74,7 +130,6 @@ fun SatelliteTrackerScreen(
         }
     }
 
-    val obs = remember(myGrid) { MaidenheadGrid.toLatLon(myGrid) ?: MaidenheadGrid.toLatLon("IN92")!! }
     val look = remember(selectedSat, obs, nowUtcMs) {
         OrbitalEngine.computeLookAngle(selectedSat, obs.lat, obs.lon, 0.05, nowUtcMs)
     }
@@ -87,8 +142,22 @@ fun SatelliteTrackerScreen(
     val loConfig = if (selectedSat.category == SatelliteCategory.GEO_QO100) {
         TransverterLoOffsetConfig.QO100_LNB9750_TX432
     } else TransverterLoOffsetConfig.NONE
+    val dopplerCtrl = remember(selectedSat.noradId, loConfig) {
+        SatelliteDopplerController(loOffsets = loConfig)
+    }
     val doppler = remember(selectedSat, look) {
-        SatelliteDopplerController(loOffsets = loConfig).computeFrequencies(transponder, look)
+        dopplerCtrl.computeFrequencies(transponder, look)
+    }
+
+    // Automatic 1 Hz Doppler CAT Loop (respects Half-Duplex TX Freeze!)
+    LaunchedEffect(autoDopplerCat, doppler.radioRxHz, isRigTransmitting) {
+        if (autoDopplerCat) {
+            val isFm = transponder.downlinkMode.equals("FM", ignoreCase = true)
+            val (sendRx, _) = dopplerCtrl.shouldDispatchCatUpdate(doppler, isFmMode = isFm, isTransmitting = isRigTransmitting)
+            if (sendRx) {
+                onTuneRadioFrequencyHz(doppler.radioRxHz)
+            }
+        }
     }
 
     val utcFmt = remember {
@@ -102,17 +171,30 @@ fun SatelliteTrackerScreen(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Satellite selector chips
+        // Satellite selector chips + CelesTrak OMM Update button
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            BuiltInSatelliteCatalog.all.forEach { sat ->
+            catalog.forEach { sat ->
                 FilterChip(
                     selected = selectedSat.noradId == sat.noradId,
-                    onClick = { selectedSat = sat },
+                    onClick = { selectedNoradId = sat.noradId },
                     label = { Text(sat.lotwSatName, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                 )
+            }
+            OutlinedButton(onClick = {
+                ommStatus = "Descargando OMM JSON de CelesTrak..."
+                scope.launch {
+                    val (merged, count) = withContext(Dispatchers.IO) {
+                        liveFeeds.fetchAndMergeCelesTrakOmm(baseCatalog = catalog)
+                    }
+                    catalog = merged
+                    ommStatus = if (count > 0) "CelesTrak OMM actualizado ($count satélites)" else "Sin conexión CelesTrak — usando catálogo offline"
+                }
+            }) {
+                Text("↻ TLE/OMM", fontSize = 10.sp)
             }
         }
 
@@ -120,6 +202,7 @@ fun SatelliteTrackerScreen(
             SatellitePolarRadarCard(
                 look = look,
                 nextPass = nextPass,
+                compassHeadingDeg = compassHeadingDeg,
                 modifier = m
             )
         }
@@ -170,7 +253,7 @@ fun SatelliteTrackerScreen(
                     }
                 }
 
-                // Detailed Telemetry & Next Pass Card
+                // Detailed Telemetry + Auto Doppler CAT Toggle
                 Card(
                     colors = CardDefaults.cardColors(containerColor = radioColors.surfacePanel),
                     border = BorderStroke(1.dp, radioColors.borderHairline)
@@ -187,6 +270,14 @@ fun SatelliteTrackerScreen(
                             style = OmniInstrumentTextStyles.telemetry,
                             color = radioColors.vfoAccentCyan
                         )
+                        if (compassHeadingDeg >= 0f) {
+                            Text(
+                                String.format(Locale.US, "Brújula real (Norte verdadero): %.0f°", compassHeadingDeg),
+                                fontSize = 10.sp,
+                                color = radioColors.rxGreen
+                            )
+                        }
+                        Text(ommStatus, fontSize = 10.sp, color = radioColors.vfoPrimaryText.copy(alpha = 0.7f))
                         if (selectedSat.eclipseWarningRequired && look.inEclipse) {
                             Text(
                                 "AVISO AO-91 EN ECLIPSE: NO TRANSMITIR para proteger la batería del satélite.",
@@ -213,11 +304,14 @@ fun SatelliteTrackerScreen(
                                 color = radioColors.txArmedAmber
                             )
                         }
-                        Text(
-                            "Dual-HT 5 kHz: Paso ${doppler.recommendedFmChannelSlot * 5} kHz · Modo ${transponder.satModeCode}",
-                            fontSize = 11.sp,
-                            color = radioColors.vfoPrimaryText.copy(alpha = 0.78f)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Auto-Doppler CAT 1 Hz (TX Freeze)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = radioColors.vfoPrimaryText)
+                            Switch(checked = autoDopplerCat, onCheckedChange = { autoDopplerCat = it })
+                        }
                     }
                 }
 
@@ -233,6 +327,61 @@ fun SatelliteTrackerScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Sintonizar CAT TX", fontSize = 12.sp)
+                    }
+                }
+
+                // Az/El Antenna Rotator Control Panel (rotctld TCP :4533 + GS-232B + Flip 180°)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = radioColors.surfacePanel),
+                    border = BorderStroke(1.dp, radioColors.borderHairline)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Control de Rotor Az/El (rotctld TCP :4533 · GS-232B · Flip 180°)", style = OmniInstrumentTextStyles.microLabel, color = radioColors.vfoAccentCyan)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = rotctldHost,
+                                onValueChange = { rotctldHost = it },
+                                label = { Text("IP rotctld") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.4f)
+                            )
+                            OutlinedTextField(
+                                value = rotctldPort,
+                                onValueChange = { rotctldPort = it.filter(Char::isDigit) },
+                                label = { Text("Puerto") },
+                                singleLine = true,
+                                modifier = Modifier.weight(0.7f)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilterChip(
+                                selected = flipMode180,
+                                onClick = { flipMode180 = !flipMode180 },
+                                label = { Text("Flip 180°", fontSize = 10.sp) }
+                            )
+                            Button(
+                                onClick = {
+                                    val pos = RotatorProtocolCodec.applyFlipMode180(look.azimuthDeg, look.elevationDeg.coerceAtLeast(0.0), flipMode180)
+                                    val gsCmd = RotatorProtocolCodec.encodeGs232B(pos.azimuthDeg, pos.elevationDeg).trim()
+                                    rotatorStatus = "Enviando Az ${pos.azimuthDeg.toInt()}° El ${pos.elevationDeg.toInt()}° ($gsCmd)..."
+                                    scope.launch {
+                                        val ok = withContext(Dispatchers.IO) {
+                                            RotctldTcpClient(rotctldHost.trim(), rotctldPort.toIntOrNull() ?: 4533)
+                                                .setPosition(pos.azimuthDeg, pos.elevationDeg)
+                                        }
+                                        rotatorStatus = if (ok) {
+                                            "Rotor posicionado: Az ${pos.azimuthDeg.toInt()}° El ${pos.elevationDeg.toInt()}° (rotctld OK)"
+                                        } else {
+                                            "Sin respuesta rotctld ($rotctldHost:$rotctldPort) · Trama GS-232B lista: $gsCmd"
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Apuntar Rotor Ahora", fontSize = 11.sp)
+                            }
+                        }
+                        Text(rotatorStatus, fontSize = 10.sp, color = radioColors.vfoPrimaryText.copy(alpha = 0.78f))
                     }
                 }
             }
@@ -254,6 +403,7 @@ fun SatelliteTrackerScreen(
 private fun SatellitePolarRadarCard(
     look: SatelliteLookAngle,
     nextPass: SatellitePass?,
+    compassHeadingDeg: Float,
     modifier: Modifier = Modifier
 ) {
     val radioColors = LocalOmniRadioColors.current
@@ -271,26 +421,33 @@ private fun SatellitePolarRadarCard(
         border = BorderStroke(1.dp, radioColors.borderHairline),
         modifier = modifier
     ) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(210.dp).padding(12.dp)) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(215.dp).padding(12.dp)) {
             val r = minOf(size.width, size.height) / 2f - 20f
             val cx = size.width / 2f
             val cy = size.height / 2f
 
-            // Horizon (0°), 30°, 60° concentric circles + crosshairs
             drawCircle(radioColors.vfoAccentCyan.copy(alpha = 0.55f), r, Offset(cx, cy), style = Stroke(2f))
             drawCircle(radioColors.borderHairline, r * 0.66f, Offset(cx, cy), style = Stroke(1.2f))
             drawCircle(radioColors.borderHairline, r * 0.33f, Offset(cx, cy), style = Stroke(1.2f))
             drawLine(radioColors.borderHairline, Offset(cx - r, cy), Offset(cx + r, cy), 1.2f)
             drawLine(radioColors.borderHairline, Offset(cx, cy - r), Offset(cx, cy + r), 1.2f)
 
-            // N / E / S / O Cardinal Labels
             val nc = drawContext.canvas.nativeCanvas
             nc.drawText("N", cx, cy - r - 6f, cardinalPaint)
             nc.drawText("S", cx, cy + r + 22f, cardinalPaint)
             nc.drawText("E", cx + r + 14f, cy + 9f, cardinalPaint)
             nc.drawText("O", cx - r - 14f, cy + 9f, cardinalPaint)
 
-            // Predicted AOS -> TCA -> LOS Pass Arc!
+            // Live Phone Compass Heading Vector (True North)
+            if (compassHeadingDeg >= 0f) {
+                val hRad = (compassHeadingDeg - 90.0) * PI / 180.0
+                val hx = cx + (r * 0.92f * cos(hRad)).toFloat()
+                val hy = cy + (r * 0.92f * sin(hRad)).toFloat()
+                drawLine(radioColors.vfoAccentCyan, Offset(cx, cy), Offset(hx, hy), 3.5f)
+                drawCircle(radioColors.vfoAccentCyan, 5f, Offset(hx, hy))
+            }
+
+            // Predicted AOS -> TCA -> LOS Pass Arc
             nextPass?.trajectoryPoints?.takeIf { it.size >= 2 }?.let { pts ->
                 val arcPath = Path()
                 pts.forEachIndexed { idx, (az, el) ->
@@ -303,13 +460,12 @@ private fun SatellitePolarRadarCard(
                 drawPath(arcPath, radioColors.txArmedAmber.copy(alpha = 0.85f), style = Stroke(3f))
             }
 
-            // Live Satellite Vector & Dot
             if (look.elevationDeg >= 0.0) {
                 val radial = r * (1.0 - look.elevationDeg / 90.0).toFloat()
                 val rad = (look.azimuthDeg - 90.0) * PI / 180.0
                 val sx = cx + (radial * cos(rad)).toFloat()
                 val sy = cy + (radial * sin(rad)).toFloat()
-                drawLine(radioColors.vfoAccentCyan.copy(alpha = 0.5f), Offset(cx, cy), Offset(sx, sy), 2f)
+                drawLine(radioColors.rxGreen.copy(alpha = 0.55f), Offset(cx, cy), Offset(sx, sy), 2f)
                 drawCircle(
                     color = if (look.inEclipse) radioColors.txArmedAmber else radioColors.rxGreen,
                     radius = 10f,

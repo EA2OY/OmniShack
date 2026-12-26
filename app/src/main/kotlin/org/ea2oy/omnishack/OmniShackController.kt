@@ -37,7 +37,10 @@ import org.ea2oy.omnishack.core.model.OmniThemeMode
 import org.ea2oy.omnishack.core.model.QsoRecord
 import org.ea2oy.omnishack.core.model.RigModulation
 import org.ea2oy.omnishack.core.model.RigProfile
+import org.ea2oy.omnishack.core.sync.SyncCredentialsStore
 import org.ea2oy.omnishack.core.sync.SyncFanOutEngine
+import org.ea2oy.omnishack.core.sync.SyncServiceConfig
+import org.ea2oy.omnishack.core.sync.SyncUploadResult
 import org.ea2oy.omnishack.core.ui.WaterfallBitmapStore
 import org.ea2oy.omnishack.features.qsl.A4LabelSheetTemplate
 import org.ea2oy.omnishack.features.qsl.PlacedQslLabel
@@ -82,7 +85,17 @@ class OmniShackController(private val appContext: Context) {
     val ctyDb: CtyDatDatabase? = runCatching { CtyDatDatabase.loadBundled() }.getOrNull()
     val logbookRepo = LogbookRepository.open(appContext)
     val syncEngine = SyncFanOutEngine.createDefault()
+    val syncCredentialsStore = SyncCredentialsStore.open(appContext)
     private val prefs = appContext.getSharedPreferences("omnishack_prefs", Context.MODE_PRIVATE)
+
+    private val _syncConfigs = MutableStateFlow(syncCredentialsStore.loadConfigs())
+    val syncConfigs: StateFlow<List<SyncServiceConfig>> = _syncConfigs.asStateFlow()
+
+    private val _lastSyncResults = MutableStateFlow<List<SyncUploadResult>>(emptyList())
+    val lastSyncResults: StateFlow<List<SyncUploadResult>> = _lastSyncResults.asStateFlow()
+
+    private val _syncStatusMessage = MutableStateFlow("Listo (activa al menos un servicio y pulsa Sincronizar)")
+    val syncStatusMessage: StateFlow<String> = _syncStatusMessage.asStateFlow()
 
     val ftDriver = FtModemDriver(
         clock = clock,
@@ -503,6 +516,35 @@ class OmniShackController(private val appContext: Context) {
 
     fun exportLogFormatPreview(format: String) {
         exportLogFormatToFileAndPreview(format)
+    }
+
+    fun saveSyncConfigs(configs: List<SyncServiceConfig>) {
+        syncCredentialsStore.saveConfigs(configs)
+        _syncConfigs.value = configs
+        _syncStatusMessage.value = "Cuentas guardadas cifradas con Android Keystore (${configs.count { it.enabled }} activas)"
+    }
+
+    fun syncRecentQsosNow() {
+        val enabled = _syncConfigs.value.filter { it.enabled }
+        if (enabled.isEmpty()) {
+            _syncStatusMessage.value = "Activa al menos un servicio (QRZ / eQSL / ClubLog / Wavelog / HRDLog)"
+            return
+        }
+        _syncStatusMessage.value = "Sincronizando con ${enabled.joinToString { it.service.displayName }}..."
+        scope.launch(Dispatchers.IO) {
+            val recent = logbookRepo.getAllQsosSnapshot().take(10)
+            if (recent.isEmpty()) {
+                _syncStatusMessage.value = "No hay QSOs en el Logbook todavía para subir."
+                return@launch
+            }
+            val results = mutableListOf<SyncUploadResult>()
+            for (qso in recent) {
+                results.addAll(syncEngine.uploadQsoToAllEnabled(qso, enabled))
+            }
+            _lastSyncResults.value = results
+            val okCount = results.count { it.success }
+            _syncStatusMessage.value = "Sincronización completada: $okCount / ${results.size} envíos OK."
+        }
     }
 
     fun undoLastQso() {

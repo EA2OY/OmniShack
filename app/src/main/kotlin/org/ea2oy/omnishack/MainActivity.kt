@@ -575,6 +575,7 @@ private fun OmniShackRootScreen(
                                         2 -> SatelliteTrackerScreen(
                                             myGrid = ftState.myGrid,
                                             widthSizeClass = widthSizeClass,
+                                            isRigTransmitting = rigTelemetry.isTransmitting,
                                             onTuneRadioFrequencyHz = { hz -> controller.tuneFrequencyDirectHz(hz) },
                                             modifier = Modifier.weight(1f)
                                         )
@@ -917,13 +918,23 @@ private fun LogbookTabScreen(
             SegmentedButton(
                 selected = logSubTab == 0,
                 onClick = { logSubTab = 0 },
-                shape = SegmentedButtonDefaults.itemShape(0, 2)
-            ) { Text("Logbook (${qsos.size})", fontSize = 12.sp) }
+                shape = SegmentedButtonDefaults.itemShape(0, 3)
+            ) { Text("Logbook (${qsos.size})", fontSize = 11.sp) }
             SegmentedButton(
                 selected = logSubTab == 1,
                 onClick = { logSubTab = 1 },
-                shape = SegmentedButtonDefaults.itemShape(1, 2)
-            ) { Text("QSL Manager · PDF · Bureau", fontSize = 12.sp) }
+                shape = SegmentedButtonDefaults.itemShape(1, 3)
+            ) { Text("QSL / PDF", fontSize = 11.sp) }
+            SegmentedButton(
+                selected = logSubTab == 2,
+                onClick = { logSubTab = 2 },
+                shape = SegmentedButtonDefaults.itemShape(2, 3)
+            ) { Text("Sync Cloud", fontSize = 11.sp) }
+        }
+
+        if (logSubTab == 2) {
+            LogbookSyncScreen(controller = controller, modifier = Modifier.weight(1f))
+            return
         }
 
         if (logSubTab == 1) {
