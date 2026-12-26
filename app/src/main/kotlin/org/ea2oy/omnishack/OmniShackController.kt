@@ -22,6 +22,7 @@ import org.ea2oy.omnishack.core.audio.OmniAudioEngine
 import org.ea2oy.omnishack.core.awards.CtyDatDatabase
 import org.ea2oy.omnishack.core.cat.BluetoothSppCatTransport
 import org.ea2oy.omnishack.core.cat.DiscoveredUsbSerialPort
+import org.ea2oy.omnishack.core.cat.RigControlCommand
 import org.ea2oy.omnishack.core.cat.RigController
 import org.ea2oy.omnishack.core.cat.TcpCatTransport
 import org.ea2oy.omnishack.core.cat.UsbSerialCatTransport
@@ -178,6 +179,14 @@ class OmniShackController(private val appContext: Context) {
     private val _wsjtxUdpEnabled = MutableStateFlow(false)
     val wsjtxUdpEnabled: StateFlow<Boolean> = _wsjtxUdpEnabled.asStateFlow()
 
+    private val _customBaudRateOverride = MutableStateFlow(0) // 0 = profile default; supports up to 921600 bps turbo!
+    val customBaudRateOverride: StateFlow<Int> = _customBaudRateOverride.asStateFlow()
+
+    private val _mobileAudioDspConfig = MutableStateFlow(MobileAudioDspConfig())
+    val mobileAudioDspConfig: StateFlow<MobileAudioDspConfig> = _mobileAudioDspConfig.asStateFlow()
+
+    private val mobileAudioEnhancer = MobileVoiceAudioEnhancer()
+
     private var dspLoopJob: Job? = null
 
     init {
@@ -253,12 +262,47 @@ class OmniShackController(private val appContext: Context) {
         }
     }
 
-    fun selectRigProfile(profile: RigProfile) {
-        _selectedRigProfile.value = profile
+    fun setCustomBaudRateOverride(baudRate: Int) {
+        _customBaudRateOverride.value = baudRate
+        if (baudRate > 0) {
+            _selectedRigProfile.value = _selectedRigProfile.value.copy(baudRate = baudRate)
+        }
+    }
+
+    fun updateMobileAudioDsp(transform: (MobileAudioDspConfig) -> MobileAudioDspConfig) {
+        _mobileAudioDspConfig.update(transform)
+    }
+
+    fun sendRigControl(command: RigControlCommand) {
+        scope.launch { rigController.sendControlCommand(command) }
+    }
+
+    fun setRigModulation(modulation: RigModulation) {
+        scope.launch { rigController.setModulation(modulation) }
+    }
+
+    fun toggleManualVoicePtt() {
+        val nextTx = !rigController.telemetry.value.isTransmitting
+        scope.launch { rigController.setPtt(nextTx) }
+    }
+
+    fun saveQuickSatelliteQso(qso: QsoRecord) {
         scope.launch {
-            rigController.connect(profile, null)
+            logbookRepo.saveQso(qso)
+            _lastUndoableQso.value = qso
+            logbookRepo.writeRotativeAdifBackup()
+        }
+    }
+
+    fun selectRigProfile(profile: RigProfile) {
+        val effective = if (_customBaudRateOverride.value > 0 && profile.baudRate > 0) {
+            profile.copy(baudRate = _customBaudRateOverride.value)
+        } else profile
+        _selectedRigProfile.value = effective
+        scope.launch {
+            rigController.connect(effective, null)
             _activeUsbPortLabel.value = null
-            ftDriver.setSimulatorMode(profile.id == BuiltInRigProfiles.SIMULATOR_VOX.id)
+            ftDriver.setSimulatorMode(effective.id == BuiltInRigProfiles.SIMULATOR_VOX.id)
         }
     }
 
@@ -612,6 +656,10 @@ class OmniShackController(private val appContext: Context) {
                     // 1) Feed live 48 kHz microphone capture into Voice Keyer DVK when recording
                     if (voiceKeyer.state.value.recordingSlotIndex != null) {
                         voiceKeyer.appendLiveMicSamples48k(rx48k, readCount)
+                    }
+                    // 1b) Apply Mobile RX Voice Audio Enhancer in Rig Remote Console mode (ID 9)
+                    if (_activeOperateModeId.value == 9) {
+                        mobileAudioEnhancer.processRxBlock(rx48k, readCount, _mobileAudioDspConfig.value)
                     }
                     // 2) Decimate 48 kHz -> 12 kHz and route live PCM to active digital mode!
                     val count12k = dspEngine.decimate48kTo12k(rx48k, readCount, rx12k)

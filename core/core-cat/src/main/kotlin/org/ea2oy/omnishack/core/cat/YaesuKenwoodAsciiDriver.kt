@@ -100,6 +100,70 @@ class YaesuKenwoodAsciiDriver(
         return true
     }
 
+    override fun readMeters(transport: CatTransport): RigMeters? {
+        if (!profile.supportsMeters || !isYaesu) return null
+        fun readRm(idx: Int): Int {
+            val r = query(transport, "RM$idx;") ?: return 0
+            val digits = r.removePrefix("RM$idx").removeSuffix(";").take(3)
+            return digits.toIntOrNull()?.coerceIn(0, 255) ?: 0
+        }
+        val s = readRm(1)
+        val comp = readRm(3)
+        val alc = readRm(4)
+        val po = readRm(5)
+        val swr = readRm(6)
+        return RigMeters(sMeterRaw = s, rfPowerRaw = po, swrRaw = swr, alcRaw = alc, compRaw = comp)
+    }
+
+    /**
+     * Full Yaesu Modern & Classic ASCII Front-Panel Control (FTX-1, FT-710, FTDX10, FTDX101,
+     * FT-991A, FT-891, FTDX3000, FTDX1200, FT-450D, FT-950, FT-2000) & Kenwood TS-590/890/990.
+     */
+    override fun applyControlCommand(transport: CatTransport, command: RigControlCommand): Boolean {
+        val cmd: String = if (isYaesu) {
+            when (command) {
+                is RigControlCommand.SetRfPower -> String.format(java.util.Locale.US, "PC%03d;", command.percent0To100.coerceIn(5, 100))
+                is RigControlCommand.SetAfGain -> String.format(java.util.Locale.US, "AG0%03d;", (command.percent0To100.coerceIn(0, 100) * 255) / 100)
+                is RigControlCommand.SetRfGain -> String.format(java.util.Locale.US, "RG0%03d;", (command.percent0To100.coerceIn(0, 100) * 255) / 100)
+                is RigControlCommand.SetMicGain -> String.format(java.util.Locale.US, "MG%03d;", command.percent0To100.coerceIn(0, 100))
+                is RigControlCommand.SetPreamp -> "PA0${command.level0To2.coerceIn(0, 2)};"
+                is RigControlCommand.SetAttenuator -> "RA0${if (command.enabled) 1 else 0};"
+                is RigControlCommand.SetIpPlus -> "PA0${if (command.enabled) 0 else 1};" // Yaesu IPO = PA00;
+                is RigControlCommand.SetAgc -> when (command.mode) {
+                    org.ea2oy.omnishack.core.model.RigAgcMode.FAST -> "GT01;"
+                    org.ea2oy.omnishack.core.model.RigAgcMode.MID -> "GT02;"
+                    org.ea2oy.omnishack.core.model.RigAgcMode.SLOW -> "GT03;"
+                }
+                is RigControlCommand.SetNoiseBlanker -> "NB0${if (command.enabled) 1 else 0};"
+                is RigControlCommand.SetNoiseReduction -> {
+                    val lvl = String.format(java.util.Locale.US, "RL0%02d;", command.level0To15.coerceIn(1, 15))
+                    "NR0${if (command.enabled) 1 else 0};$lvl"
+                }
+                is RigControlCommand.SetAutoNotch -> "BC0${if (command.enabled) 1 else 0};"
+                is RigControlCommand.SetCompressor -> "PR0${if (command.enabled) 1 else 0};"
+                is RigControlCommand.SetVox -> "VX${if (command.enabled) 1 else 0};"
+                is RigControlCommand.SetSplit -> "ST${if (command.enabled) 1 else 0};"
+                is RigControlCommand.SwapVfoAb -> "SV;"
+                is RigControlCommand.StartAtuTune -> "AC002;"
+                is RigControlCommand.SetFilter -> "SH0${command.filterIndex1To3.coerceIn(1, 3)};"
+                else -> return false
+            }
+        } else {
+            when (command) {
+                is RigControlCommand.SetRfPower -> String.format(java.util.Locale.US, "PC%03d;", command.percent0To100.coerceIn(5, 100))
+                is RigControlCommand.SetAfGain -> String.format(java.util.Locale.US, "AG0%03d;", (command.percent0To100.coerceIn(0, 100) * 255) / 100)
+                is RigControlCommand.SetPreamp -> "PA${if (command.level0To2 > 0) 1 else 0};"
+                is RigControlCommand.SetAttenuator -> "RA${if (command.enabled) "01" else "00"};"
+                is RigControlCommand.SetNoiseBlanker -> "NB${if (command.enabled) 1 else 0};"
+                is RigControlCommand.SetNoiseReduction -> "NR${if (command.enabled) 1 else 0};"
+                is RigControlCommand.StartAtuTune -> "AC111;"
+                else -> return false
+            }
+        }
+        transport.write(cmd.toByteArray(Charsets.US_ASCII), 250)
+        return true
+    }
+
     private fun query(transport: CatTransport, cmd: String): String? {
         transport.flushInput()
         transport.write(cmd.toByteArray(Charsets.US_ASCII), 250)

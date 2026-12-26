@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.SatelliteAlt
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,6 +69,7 @@ data class OmniModeDeckItem(
 
 object OmniModeDeckCatalog {
     val allModes: List<OmniModeDeckItem> = listOf(
+        OmniModeDeckItem(9, "Consola Remota SDR (Icom / Yaesu)", "Control total + Espectro RF 0x27 HD + Audio RX/TX", "Control & Voz", Icons.Rounded.Tune, false),
         OmniModeDeckItem(0, "FT8 / FT4 / FT2 / WSPR", "Señal débil síncrona + SOTAmat", "Señal Débil", Icons.Rounded.GraphicEq, true),
         OmniModeDeckItem(3, "JS8Call Chat", "Slow / Normal / Fast / Turbo + Inbox", "Señal Débil", Icons.Rounded.Chat, true),
         OmniModeDeckItem(5, "PSK / RTTY / CW / RSID", "Modos HF clásicos + XY Scope + Keyer", "Teclado HF & Voz", Icons.Rounded.Keyboard, true),

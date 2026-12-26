@@ -97,6 +97,7 @@ import kotlinx.coroutines.delay
 import org.ea2oy.omnishack.core.cat.DiscoveredUsbSerialPort
 import org.ea2oy.omnishack.core.logbook.FastQsoLineParser
 import org.ea2oy.omnishack.core.model.AudioChannelSelection
+import org.ea2oy.omnishack.core.model.AudioTopology
 import org.ea2oy.omnishack.core.model.BuiltInRigProfiles
 import org.ea2oy.omnishack.core.model.ExperienceLevel
 import org.ea2oy.omnishack.core.model.OmniThemeMode
@@ -520,6 +521,10 @@ private fun OmniShackRootScreen(
                                     }
 
                                     when (activeOperateSubTab) {
+                                        9 -> RigRemoteConsoleScreen(
+                                            controller = controller,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         8 -> FreeDvAndNanoVnaScreen(
                                             myCallsign = ftState.myCallsign,
                                             modifier = Modifier.weight(1f)
@@ -576,10 +581,12 @@ private fun OmniShackRootScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                         2 -> SatelliteTrackerScreen(
+                                            myCallsign = ftState.myCallsign,
                                             myGrid = ftState.myGrid,
                                             widthSizeClass = widthSizeClass,
                                             isRigTransmitting = rigTelemetry.isTransmitting,
                                             onTuneRadioFrequencyHz = { hz -> controller.tuneFrequencyDirectHz(hz) },
+                                            onLogSatelliteQso = { qso -> controller.saveQuickSatelliteQso(qso) },
                                             modifier = Modifier.weight(1f)
                                         )
                                         1 -> VoiceKeyerScreen(
@@ -1098,6 +1105,7 @@ private fun RadioAudioSettingsScreen(
     val usbPorts by controller.usbPorts.collectAsState()
     val pairedBtDevices by controller.pairedBtDevices.collectAsState()
     val activeUsbLabel by controller.activeUsbPortLabel.collectAsState()
+    val customBaudOverride by controller.customBaudRateOverride.collectAsState()
     val wsjtxUdpEnabled by controller.wsjtxUdpEnabled.collectAsState()
     val ftState by controller.ftDriver.state.collectAsState()
     val radioColors = LocalOmniRadioColors.current
@@ -1193,6 +1201,16 @@ private fun RadioAudioSettingsScreen(
                     }
                 }
             }
+            Text("Velocidad CAT / CI-V Turbo (IC-7300 Firmware Mod hasta 921.6k)", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf(0 to "Auto", 19200 to "19.2k", 38400 to "38.4k", 115200 to "115.2k", 230400 to "230.4k", 460800 to "460.8k", 921600 to "921.6k").forEach { (bps, lbl) ->
+                    FilterChip(
+                        selected = customBaudOverride == bps,
+                        onClick = { controller.setCustomBaudRateOverride(bps) },
+                        label = { Text(lbl, fontSize = 10.sp) }
+                    )
+                }
+            }
         }
 
         item {
@@ -1229,6 +1247,16 @@ private fun RadioAudioSettingsScreen(
                             }
                         }
                     }
+                }
+            }
+            Text("Velocidad CAT / CI-V Turbo (IC-7300 Firmware Mod hasta 921.6k)", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf(0 to "Auto", 19200 to "19.2k", 38400 to "38.4k", 115200 to "115.2k", 230400 to "230.4k", 460800 to "460.8k", 921600 to "921.6k").forEach { (bps, lbl) ->
+                    FilterChip(
+                        selected = customBaudOverride == bps,
+                        onClick = { controller.setCustomBaudRateOverride(bps) },
+                        label = { Text(lbl, fontSize = 10.sp) }
+                    )
                 }
             }
         }
@@ -1317,9 +1345,54 @@ private fun RadioAudioSettingsScreen(
         }
 
         item {
-            Text("Audio Universal Oboe 48 kHz (Split Routing)", fontWeight = FontWeight.Bold)
-            Text("Entradas detectadas: ${inputDevices.joinToString { it.productName }}", fontSize = 11.sp)
-            Text("Salidas detectadas: ${outputDevices.joinToString { it.productName }}", fontSize = 11.sp)
+            Text("Audio Universal Oboe 48 kHz (USB / Hub Separado / Jack TRRS)", fontWeight = FontWeight.Bold)
+            Text("Topología de Audio (soporta Yaesu/Icom con CAT USB y tarjeta de sonido aparte):", fontSize = 11.sp)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf(
+                    AudioTopology.RADIO_INTEGRATED_USB to "USB Emisora",
+                    AudioTopology.USB_HUB_SEPARATE_SOUNDCARD to "Hub + Tarjeta Aparte",
+                    AudioTopology.WIRED_JACK_SPLITTER_TRRS to "Jack TRRS Splitter",
+                    AudioTopology.INTERNAL_MIC_SPEAKER to "Mic/Altavoz Móvil"
+                ).forEach { (topo, lbl) ->
+                    FilterChip(
+                        selected = audioConfig.topology == topo,
+                        onClick = { controller.updateAudioConfig(audioConfig.copy(topology = topo)) },
+                        label = { Text(lbl, fontSize = 10.sp) }
+                    )
+                }
+            }
+
+            Text("Dispositivo ENTRADA RX (${inputDevices.size}):", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                FilterChip(
+                    selected = audioConfig.inputDeviceId == 0,
+                    onClick = { controller.updateAudioConfig(audioConfig.copy(inputDeviceId = 0)) },
+                    label = { Text("Auto Sistema", fontSize = 10.sp) }
+                )
+                inputDevices.forEach { d ->
+                    FilterChip(
+                        selected = audioConfig.inputDeviceId == d.id,
+                        onClick = { controller.updateAudioConfig(audioConfig.copy(inputDeviceId = d.id)) },
+                        label = { Text(d.productName.take(20), fontSize = 10.sp) }
+                    )
+                }
+            }
+
+            Text("Dispositivo SALIDA TX (${outputDevices.size}):", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                FilterChip(
+                    selected = audioConfig.outputDeviceId == 0,
+                    onClick = { controller.updateAudioConfig(audioConfig.copy(outputDeviceId = 0)) },
+                    label = { Text("Auto Sistema", fontSize = 10.sp) }
+                )
+                outputDevices.forEach { d ->
+                    FilterChip(
+                        selected = audioConfig.outputDeviceId == d.id,
+                        onClick = { controller.updateAudioConfig(audioConfig.copy(outputDeviceId = d.id)) },
+                        label = { Text(d.productName.take(20), fontSize = 10.sp) }
+                    )
+                }
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
                 AudioChannelSelection.entries.forEach { ch ->

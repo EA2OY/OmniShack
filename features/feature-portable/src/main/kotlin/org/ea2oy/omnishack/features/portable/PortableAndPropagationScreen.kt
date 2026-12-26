@@ -242,6 +242,39 @@ fun PortableAndPropagationScreen(
         }
 
         item {
+            Text("Repetidores FM / DMR Cercanos (1-Tap CAT)", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = radioColors.vfoAccentCyan)
+        }
+
+        items(PortableReferenceFinder.builtInSpainSampleRepeaters, key = { it.callsign }) { rep ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = radioColors.surfacePanel),
+                border = BorderStroke(1.dp, radioColors.borderHairline)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${rep.callsign} (${rep.mode}) · ${rep.name}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = radioColors.vfoPrimaryText)
+                        val toneInfo = when {
+                            rep.ctcssHz != null -> "Subtono ${rep.ctcssHz} Hz"
+                            rep.colorCode != null -> "DMR CC${rep.colorCode}"
+                            else -> "Directo"
+                        }
+                        Text(
+                            String.format(java.util.Locale.US, "RX %.3f MHz (Shift %+.1f MHz) · %s", rep.rxFreqMhz, rep.txOffsetMhz, toneInfo),
+                            style = OmniInstrumentTextStyles.telemetry.copy(fontSize = 10.sp),
+                            color = radioColors.vfoAccentCyan
+                        )
+                    }
+                    OutlinedButton(onClick = { onTuneBeaconKhz(rep.rxFreqMhz * 1000.0) }) {
+                        Text("CAT", fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
+        item {
             Text("Balizas NCDXF / IARU en Vivo (Reloj UTC Offline)", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = radioColors.vfoAccentCyan)
         }
 

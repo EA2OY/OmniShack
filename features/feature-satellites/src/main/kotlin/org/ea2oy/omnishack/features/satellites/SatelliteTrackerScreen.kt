@@ -55,6 +55,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.ea2oy.omnishack.core.awards.MaidenheadGrid
+import org.ea2oy.omnishack.core.model.QsoRecord
 import org.ea2oy.omnishack.core.ui.LocalOmniRadioColors
 import org.ea2oy.omnishack.core.ui.OmniInstrumentTextStyles
 import java.text.SimpleDateFormat
@@ -74,10 +75,12 @@ import kotlin.math.sin
  */
 @Composable
 fun SatelliteTrackerScreen(
+    myCallsign: String = "EA2OY",
     myGrid: String,
     widthSizeClass: WindowWidthSizeClass = WindowWidthSizeClass.Compact,
     isRigTransmitting: Boolean = false,
     onTuneRadioFrequencyHz: (Long) -> Unit,
+    onLogSatelliteQso: (QsoRecord) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val radioColors = LocalOmniRadioColors.current
@@ -98,6 +101,9 @@ fun SatelliteTrackerScreen(
     var rotctldPort by remember { mutableStateOf("4533") }
     var flipMode180 by remember { mutableStateOf(false) }
     var rotatorStatus by remember { mutableStateOf("Rotor en espera (rotctld :4533 / GS-232B)") }
+    var quickSatCall by remember { mutableStateOf("") }
+    var quickSatGrid by remember { mutableStateOf("") }
+    var quickSatStatus by remember { mutableStateOf<String?>(null) }
 
     val obs = remember(myGrid) { MaidenheadGrid.toLatLon(myGrid) ?: MaidenheadGrid.toLatLon("IN92")!! }
 
@@ -382,6 +388,57 @@ fun SatelliteTrackerScreen(
                             }
                         }
                         Text(rotatorStatus, fontSize = 10.sp, color = radioColors.vfoPrimaryText.copy(alpha = 0.78f))
+                    }
+                }
+
+                // 1-Line Quick-Log Satélite ADIF LoTW (PROP_MODE=SAT, SAT_NAME, BAND_RX, FREQ_RX!)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = radioColors.surfacePanel),
+                    border = BorderStroke(1.dp, radioColors.rxGreen.copy(alpha = 0.6f))
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Quick-Log Satélite LoTW (PROP_MODE=SAT · ${selectedSat.lotwSatName})", style = OmniInstrumentTextStyles.microLabel, color = radioColors.rxGreen)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = quickSatCall,
+                                onValueChange = { quickSatCall = it.uppercase() },
+                                label = { Text("Indicativo") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.2f)
+                            )
+                            OutlinedTextField(
+                                value = quickSatGrid,
+                                onValueChange = { quickSatGrid = it.uppercase() },
+                                label = { Text("Grid") },
+                                singleLine = true,
+                                modifier = Modifier.weight(0.8f)
+                            )
+                            Button(onClick = {
+                                if (quickSatCall.isNotBlank()) {
+                                    val dFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                                    val tFmt = SimpleDateFormat("HHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                                    val nowDate = Date(nowUtcMs)
+                                    val qso = SatelliteDopplerController.buildSatelliteQsoRecord(
+                                        workedCall = quickSatCall,
+                                        workedGrid = quickSatGrid,
+                                        myCall = myCallsign,
+                                        myGrid = myGrid,
+                                        satellite = selectedSat,
+                                        transponder = transponder,
+                                        solution = doppler,
+                                        qsoDateYyyymmdd = dFmt.format(nowDate),
+                                        timeOnHhmmss = tFmt.format(nowDate)
+                                    )
+                                    onLogSatelliteQso(qso)
+                                    quickSatStatus = "QSO SAT guardado: ${qso.call} vía ${selectedSat.lotwSatName} (${qso.extraAdifFields["SAT_MODE"]})"
+                                    quickSatCall = ""
+                                    quickSatGrid = ""
+                                }
+                            }) {
+                                Text("LOG SAT", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        quickSatStatus?.let { Text(it, fontSize = 10.sp, color = radioColors.rxGreen) }
                     }
                 }
             }

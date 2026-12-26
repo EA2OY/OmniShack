@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import org.ea2oy.omnishack.core.model.Band
 import org.ea2oy.omnishack.core.model.BuiltInRigProfiles
 import org.ea2oy.omnishack.core.model.PttMethod
+import org.ea2oy.omnishack.core.model.RigExtendedControlState
 import org.ea2oy.omnishack.core.model.RigModulation
 import org.ea2oy.omnishack.core.model.RigProfile
 import org.ea2oy.omnishack.core.model.RigProtocolFamily
@@ -41,6 +42,51 @@ class RigController(
 
     private val _telemetry = MutableStateFlow(RigTelemetry())
     val telemetry: StateFlow<RigTelemetry> = _telemetry.asStateFlow()
+
+    private val _controls = MutableStateFlow(RigExtendedControlState())
+    val controls: StateFlow<RigExtendedControlState> = _controls.asStateFlow()
+
+    val rfScopeProcessor = IcomSpectrumScopeProcessor(outputWidth = 1024)
+
+    suspend fun sendControlCommand(command: RigControlCommand): Boolean = busMutex.withLock {
+        val t = transport
+        val d = driver
+        val ok = if (t != null && d != null && t.isOpen) {
+            d.applyControlCommand(t, command)
+        } else {
+            true // Update simulator state smoothly when offline
+        }
+        if (ok) {
+            _controls.update { cur ->
+                when (command) {
+                    is RigControlCommand.SetRfPower -> cur.copy(rfPowerPercent = command.percent0To100)
+                    is RigControlCommand.SetAfGain -> cur.copy(afGainPercent = command.percent0To100)
+                    is RigControlCommand.SetRfGain -> cur.copy(rfGainPercent = command.percent0To100)
+                    is RigControlCommand.SetMicGain -> cur.copy(micGainPercent = command.percent0To100)
+                    is RigControlCommand.SetPreamp -> cur.copy(preampLevel = command.level0To2)
+                    is RigControlCommand.SetAttenuator -> cur.copy(attenuatorOn = command.enabled)
+                    is RigControlCommand.SetIpPlus -> cur.copy(ipPlusOn = command.enabled)
+                    is RigControlCommand.SetAgc -> cur.copy(agcMode = command.mode)
+                    is RigControlCommand.SetNoiseBlanker -> cur.copy(nbOn = command.enabled)
+                    is RigControlCommand.SetNoiseReduction -> cur.copy(nrOn = command.enabled, nrLevel = command.level0To15)
+                    is RigControlCommand.SetAutoNotch -> cur.copy(autoNotchOn = command.enabled)
+                    is RigControlCommand.SetCompressor -> cur.copy(compOn = command.enabled)
+                    is RigControlCommand.SetVox -> cur.copy(voxOn = command.enabled)
+                    is RigControlCommand.SetSplit -> cur.copy(splitOn = command.enabled)
+                    is RigControlCommand.SetFilter -> cur.copy(filterIndex1To3 = command.filterIndex1To3)
+                    is RigControlCommand.SetScopeOutput -> cur.copy(scopeOutputEnabled = command.enabled)
+                    is RigControlCommand.SetScopeMode -> cur.copy(scopeCenterMode = command.centerMode)
+                    is RigControlCommand.SetScopeSpanKhz -> cur.copy(scopeSpanKhz = command.spanKhz)
+                    is RigControlCommand.StartAtuTune -> cur.copy(atuTuning = true)
+                    is RigControlCommand.SwapVfoAb -> cur
+                }
+            }
+            if (command is RigControlCommand.SetSplit) {
+                _telemetry.update { it.copy(splitEnabled = command.enabled) }
+            }
+        }
+        ok
+    }
 
     suspend fun connect(profile: RigProfile, catTransport: CatTransport?): Boolean = busMutex.withLock {
         disconnectInternal()
@@ -258,6 +304,9 @@ class RigController(
                                     sMeterRaw = meters?.sMeterRaw ?: cur.sMeterRaw,
                                     swrRaw = meters?.swrRaw ?: cur.swrRaw,
                                     alcRaw = meters?.alcRaw ?: cur.alcRaw,
+                                    compRaw = meters?.compRaw ?: cur.compRaw,
+                                    vdVolts = meters?.vdVolts ?: cur.vdVolts,
+                                    idAmps = meters?.idAmps ?: cur.idAmps,
                                     rfPowerPercent = meters?.let { (it.rfPowerRaw * 100) / 255 } ?: cur.rfPowerPercent,
                                     bandWarning = computeBandWarning(newFreq, newMod)
                                 )

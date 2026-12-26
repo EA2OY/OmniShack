@@ -77,6 +77,40 @@ object OfflineHelpCatalog {
             tips = "Permite conectar además un manipulador CW K3NG o un receptor GPS USB NMEA en el mismo hub."
         ),
         RadioMenuCard(
+            id = "ic7300_scope",
+            title = "Icom IC-7300 MK1 / MK2 / IC-705 — Espectro RF 0x27 y Puente PC",
+            connectionType = "CI-V 0x27 0x00 (475 bins -> Catmull-Rom 1024px) · 115.2k o Turbo 230k/460k",
+            criticalMenus = listOf(
+                "Para máxima fluidez en IC-7300 MK1: CI-V USB Baud Rate = 115200 (o 230400/460800 con mod de firmware)",
+                "CI-V USB Port = Unlink from [REMOTE] · CI-V Output (for ANT) = OFF",
+                "Por USB-OTG directo (sin PC) o por Wi-Fi usando `bridge-server/omnishack_rig_bridge.py` (UDP :50010)",
+                "En IC-7300 MK2 / IC-705 / IC-7610: usa la red Ethernet/Wi-Fi nativa (wfview UDP :50001)"
+            ),
+            tips = "OmniShack aplica reconstrucción cúbica Catmull-Rom e interpolación temporal 60/120 Hz para eliminar el pixelado de la cascada USB."
+        ),
+        RadioMenuCard(
+            id = "yaesu_all",
+            title = "Yaesu Modernos (FTX-1, FT-710, FTDX10/101, FT-991A) y Veteranos (FT-891/817/857/897)",
+            connectionType = "CP2105 Dual UART + USB Audio (modernos) o CAT USB + Audio Separado SCU-17/Hub/Jack (FT-891/817/857)",
+            criticalMenus = listOf(
+                "FT-710 / FTDX10 / FT-991A / FTX-1: CAT RATE = 38400 bps · MODE = DATA-U · DATA MOD SOURCE = REAR/USB",
+                "FT-891 / FT-450D / FTDX1200 / FT-817 / FT-857 / FT-897: conecta cable CAT USB + tarjeta de sonido USB/Jack aparte en un Hub OTG",
+                "En OmniShack > Radio/Audio elige Topología 'Hub + Tarjeta Aparte' y selecciona tu tarjeta en Entrada RX y Salida TX"
+            ),
+            tips = "Los modelos veteranos (FT-817/818/857/897) usan protocolo binario de 5 bytes; los modernos y FT-891/450D/3000 usan CAT ASCII completo con controles RF/NB/NR/ATU."
+        ),
+        RadioMenuCard(
+            id = "ea_ure_fediea",
+            title = "Actividades España: URE, FEDI-EA / EURAO, POTA, LLOTA, SOTA y DME",
+            connectionType = "Logbook Doble Velocidad (WinURECon/FLE) + Buscador Offline 'Cerca de mí'",
+            criticalMenus = listOf(
+                "Diplomas URE integrados: DME (Municipios), DVGE (Vértices), DCE (Castillos), DEFE (Estaciones), FEA (Faros), QDURE",
+                "Actividades FEDI-EA / EURAO: EurAO Party, diplomas portables, QSL EuroBureauQSL y concursos autonómicos",
+                "Exportadores directos con Compartir: ADIF 3.1.4+, Cabrillo 3.0, EDI REG1TEST, SOTA CSV v2, QDURE y KML"
+            ),
+            tips = "En Entrada Rápida escribe p.ej. 'EA2OY 59 48020' o 'F5ABC 59 JN18 ES-0123' y verás los tokens clasificados al instante."
+        ),
+        RadioMenuCard(
             id = "jack_trrs",
             title = "Jack 3,5 mm / Adaptador USB-C a Jack + Splitter TRRS / Acústico",
             connectionType = "Audio interno del móvil/tablet + PTT por VOX o CAT Bluetooth",

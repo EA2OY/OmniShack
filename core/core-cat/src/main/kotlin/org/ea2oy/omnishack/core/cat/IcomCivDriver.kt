@@ -87,7 +87,71 @@ class IcomCivDriver(
         val pwr = readMeterSubCmd(transport, 0x11) ?: 0
         val swr = readMeterSubCmd(transport, 0x12) ?: 0
         val alc = readMeterSubCmd(transport, 0x13) ?: 0
-        return RigMeters(sMeterRaw = s, rfPowerRaw = pwr, swrRaw = swr, alcRaw = alc)
+        val comp = readMeterSubCmd(transport, 0x14) ?: 0
+        val vdRaw = readMeterSubCmd(transport, 0x15) ?: 220
+        val idRaw = readMeterSubCmd(transport, 0x16) ?: 0
+        return RigMeters(
+            sMeterRaw = s,
+            rfPowerRaw = pwr,
+            swrRaw = swr,
+            alcRaw = alc,
+            compRaw = comp,
+            vdVolts = (vdRaw / 241f) * 16.0f,
+            idAmps = (idRaw / 241f) * 25.0f
+        )
+    }
+
+    override fun applyControlCommand(transport: CatTransport, command: RigControlCommand): Boolean {
+        val payload: ByteArray = when (command) {
+            is RigControlCommand.SetRfPower -> level0x14(0x0A, command.percent0To100)
+            is RigControlCommand.SetAfGain -> level0x14(0x01, command.percent0To100)
+            is RigControlCommand.SetRfGain -> level0x14(0x02, command.percent0To100)
+            is RigControlCommand.SetMicGain -> level0x14(0x0B, command.percent0To100)
+            is RigControlCommand.SetPreamp -> byteArrayOf(0x16, 0x02, command.level0To2.coerceIn(0, 2).toByte())
+            is RigControlCommand.SetAttenuator -> byteArrayOf(0x11, if (command.enabled) 0x20 else 0x00)
+            is RigControlCommand.SetIpPlus -> byteArrayOf(0x16, 0x65, if (command.enabled) 0x01 else 0x00)
+            is RigControlCommand.SetAgc -> byteArrayOf(
+                0x16, 0x12,
+                when (command.mode) {
+                    org.ea2oy.omnishack.core.model.RigAgcMode.FAST -> 0x01
+                    org.ea2oy.omnishack.core.model.RigAgcMode.MID -> 0x02
+                    org.ea2oy.omnishack.core.model.RigAgcMode.SLOW -> 0x03
+                }
+            )
+            is RigControlCommand.SetNoiseBlanker -> byteArrayOf(0x16, 0x22, if (command.enabled) 0x01 else 0x00)
+            is RigControlCommand.SetNoiseReduction -> {
+                transact(transport, byteArrayOf(0x16, 0x40, if (command.enabled) 0x01 else 0x00))
+                level0x14(0x06, (command.level0To15.coerceIn(0, 15) * 100) / 15)
+            }
+            is RigControlCommand.SetAutoNotch -> byteArrayOf(0x16, 0x41, if (command.enabled) 0x01 else 0x00)
+            is RigControlCommand.SetCompressor -> byteArrayOf(0x16, 0x44, if (command.enabled) 0x01 else 0x00)
+            is RigControlCommand.SetVox -> byteArrayOf(0x16, 0x46, if (command.enabled) 0x01 else 0x00)
+            is RigControlCommand.SetSplit -> byteArrayOf(0x0F, if (command.enabled) 0x01 else 0x00)
+            is RigControlCommand.SwapVfoAb -> byteArrayOf(0x07, 0xB0.toByte())
+            is RigControlCommand.StartAtuTune -> byteArrayOf(0x1C, 0x01, 0x02)
+            is RigControlCommand.SetFilter -> byteArrayOf(0x1A, 0x03) // Filter selection read/ack
+            is RigControlCommand.SetScopeOutput -> {
+                // Enable scope display + wave data output on CI-V (0x27 0x10 0x01 + 0x27 0x11 0x01)
+                transact(transport, byteArrayOf(0x27, 0x10, if (command.enabled) 0x01 else 0x00))
+                byteArrayOf(0x27, 0x11, if (command.enabled) 0x01 else 0x00)
+            }
+            is RigControlCommand.SetScopeMode -> byteArrayOf(0x27, 0x14, 0x00, if (command.centerMode) 0x00 else 0x01)
+            is RigControlCommand.SetScopeSpanKhz -> {
+                val halfSpanHz = (command.spanKhz.coerceIn(5, 1000) * 1000L) / 2L
+                val bcd = encodeCivBcdFrequency(halfSpanHz)
+                byteArrayOf(0x27, 0x15, 0x00, bcd[0], bcd[1], bcd[2], bcd[3], bcd[4])
+            }
+        }
+        return isAck(transact(transport, payload))
+    }
+
+    private fun level0x14(subCmd: Int, percent0To100: Int): ByteArray {
+        val raw = ((percent0To100.coerceIn(0, 100) * 255) / 100).coerceIn(0, 255)
+        val highBcd = ((raw / 100) and 0x0F).toByte()
+        val tens = (raw % 100) / 10
+        val ones = raw % 10
+        val lowBcd = ((tens shl 4) or ones).toByte()
+        return byteArrayOf(0x14, subCmd.toByte(), highBcd, lowBcd)
     }
 
     override fun triggerNativeVoiceMemory(transport: CatTransport, slotIndex1To8: Int): Boolean {
