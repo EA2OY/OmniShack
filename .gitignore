@@ -1,0 +1,41 @@
+# OmniShack — .gitignore (Android / Kotlin / C++ NDK)
+
+# Gradle & Build outputs
+.gradle/
+build/
+*/build/
+*/*/build/
+captures/
+.cxx/
+*/.cxx/
+*/*/.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Local configuration & secrets
+local.properties
+*.jks
+*.keystore
+*.p12
+*.tq8
+keystore.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+.navigation/
+.externalNativeBuild/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary & logs
+*.log
+*.tmp
+*.swp
+*~
