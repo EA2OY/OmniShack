@@ -1,0 +1,313 @@
+package org.ea2oy.omnishack
+
+import android.content.Context
+import android.hardware.usb.UsbManager
+import android.os.PowerManager
+import androidx.core.content.edit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.ea2oy.omnishack.core.audio.OmniAudioEngine
+import org.ea2oy.omnishack.core.awards.CtyDatDatabase
+import org.ea2oy.omnishack.core.cat.DiscoveredUsbSerialPort
+import org.ea2oy.omnishack.core.cat.RigController
+import org.ea2oy.omnishack.core.cat.UsbSerialCatTransport
+import org.ea2oy.omnishack.core.clock.AndroidGnssClockBridge
+import org.ea2oy.omnishack.core.clock.VirtualPrecisionClock
+import org.ea2oy.omnishack.core.dsp.OmniDspEngine
+import org.ea2oy.omnishack.core.logbook.LogbookRepository
+import org.ea2oy.omnishack.core.model.AudioRoutingConfig
+import org.ea2oy.omnishack.core.model.Band
+import org.ea2oy.omnishack.core.model.BuiltInRigProfiles
+import org.ea2oy.omnishack.core.model.ExperienceLevel
+import org.ea2oy.omnishack.core.model.ModeId
+import org.ea2oy.omnishack.core.model.OmniThemeMode
+import org.ea2oy.omnishack.core.model.QsoRecord
+import org.ea2oy.omnishack.core.model.RigModulation
+import org.ea2oy.omnishack.core.model.RigProfile
+import org.ea2oy.omnishack.core.ui.WaterfallBitmapStore
+import org.ea2oy.omnishack.modes.api.ModeCommand
+import org.ea2oy.omnishack.modes.api.QsoDraftBus
+import org.ea2oy.omnishack.modes.api.QsoDraftEvent
+import org.ea2oy.omnishack.modes.ft.FtModemDriver
+import org.ea2oy.omnishack.service.RadioForegroundService
+import java.io.File
+import kotlin.math.sin
+
+/**
+ * Central application controller wiring all OmniShack v0.1-alpha cores cleanly:
+ * Audio (Oboe) <-> DSP (PFFFT) <-> Clock (GNSS+SNTP) <-> CAT (IC-7300/7100/mcHF) <-> Mode FT <-> Room Logbook.
+ */
+class OmniShackController(private val appContext: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val clock = VirtualPrecisionClock()
+    private val gnssBridge = AndroidGnssClockBridge(appContext, clock)
+    val rigController = RigController(scope)
+    val audioEngine = OmniAudioEngine(appContext)
+    val dspEngine = OmniDspEngine()
+    val waterfallStore = WaterfallBitmapStore(widthBins = 256, heightRows = 96)
+    val qsoDraftBus = QsoDraftBus()
+
+    val ctyDb: CtyDatDatabase? = runCatching { CtyDatDatabase.loadBundled() }.getOrNull()
+    val logbookRepo = LogbookRepository.open(appContext)
+    private val prefs = appContext.getSharedPreferences("omnishack_prefs", Context.MODE_PRIVATE)
+
+    val ftDriver = FtModemDriver(
+        clock = clock,
+        qsoDraftBus = qsoDraftBus,
+        ctyDb = ctyDb,
+        dialFreqProvider = { rigController.telemetry.value.frequencyHz }
+    )
+
+    private val _themeMode = MutableStateFlow(OmniThemeMode.ICOM_CONSOLE)
+    val themeMode: StateFlow<OmniThemeMode> = _themeMode.asStateFlow()
+
+    private val _experienceLevel = MutableStateFlow(ExperienceLevel.BASIC)
+    val experienceLevel: StateFlow<ExperienceLevel> = _experienceLevel.asStateFlow()
+
+    private val _pocketLockEnabled = MutableStateFlow(false)
+    val pocketLockEnabled: StateFlow<Boolean> = _pocketLockEnabled.asStateFlow()
+
+    private val _selectedRigProfile = MutableStateFlow(BuiltInRigProfiles.SIMULATOR_VOX)
+    val selectedRigProfile: StateFlow<RigProfile> = _selectedRigProfile.asStateFlow()
+
+    private val _audioConfig = MutableStateFlow(AudioRoutingConfig())
+    val audioConfig: StateFlow<AudioRoutingConfig> = _audioConfig.asStateFlow()
+
+    private val _usbPorts = MutableStateFlow<List<DiscoveredUsbSerialPort>>(emptyList())
+    val usbPorts: StateFlow<List<DiscoveredUsbSerialPort>> = _usbPorts.asStateFlow()
+
+    private val _lastUndoableQso = MutableStateFlow<QsoRecord?>(null)
+    val lastUndoableQso: StateFlow<QsoRecord?> = _lastUndoableQso.asStateFlow()
+
+    private val _lastExportedAdifPreview = MutableStateFlow<String?>(null)
+    val lastExportedAdifPreview: StateFlow<String?> = _lastExportedAdifPreview.asStateFlow()
+
+    private val _showOnboarding = MutableStateFlow(!prefs.getBoolean("onboarding_completed", false))
+    val showOnboarding: StateFlow<Boolean> = _showOnboarding.asStateFlow()
+
+    private val _activeUsbPortLabel = MutableStateFlow<String?>(null)
+    val activeUsbPortLabel: StateFlow<String?> = _activeUsbPortLabel.asStateFlow()
+
+    private var dspLoopJob: Job? = null
+
+    init {
+        RadioForegroundService.onEmergencyStopTxCallback = { emergencyStopTx("Botón STOP TX / Volumen Abajo") }
+        ftDriver.start()
+
+        // Launch SNTP in parallel at t=0 (Carbon Review §1.3: never block indoors waiting for GPS)
+        scope.launch { clock.syncSntp() }
+        gnssBridge.start()
+        refreshUsbPorts()
+
+        // Collect QSO auto-commits into Room WAL with Undo banner + automatic rotative backup
+        scope.launch {
+            qsoDraftBus.events.collect { event ->
+                if (event is QsoDraftEvent.AutoCommitQso) {
+                    logbookRepo.saveQso(event.record)
+                    _lastUndoableQso.value = event.record
+                    logbookRepo.writeRotativeAdifBackup()
+                }
+            }
+        }
+
+        startDspAudioLoop()
+    }
+
+    fun isBatteryOptimizationIgnored(): Boolean {
+        val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+        return pm.isIgnoringBatteryOptimizations(appContext.packageName)
+    }
+
+    fun setThemeMode(mode: OmniThemeMode) {
+        _themeMode.value = mode
+    }
+
+    fun setExperienceLevel(level: ExperienceLevel) {
+        _experienceLevel.value = level
+    }
+
+    fun setPocketLock(locked: Boolean) {
+        _pocketLockEnabled.value = locked
+    }
+
+    fun onActivityVisibilityChanged(visible: Boolean) {
+        // Carbon Review §2.4: pause graphic waterfall FFT when screen is off (-35..45% battery)
+        dspEngine.waterfallFftPaused = !visible
+    }
+
+    fun refreshUsbPorts() {
+        val usbMgr = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
+        _usbPorts.value = runCatching { UsbSerialCatTransport.discoverAllPorts(usbMgr) }.getOrDefault(emptyList())
+    }
+
+    fun selectRigProfile(profile: RigProfile) {
+        _selectedRigProfile.value = profile
+        scope.launch {
+            rigController.connect(profile, null)
+            _activeUsbPortLabel.value = null
+            ftDriver.setSimulatorMode(profile.id == BuiltInRigProfiles.SIMULATOR_VOX.id)
+        }
+    }
+
+    fun connectUsbSerialPort(port: DiscoveredUsbSerialPort) {
+        val usbMgr = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
+        val profile = _selectedRigProfile.value.let { current ->
+            when {
+                port.vendorId == UsbSerialCatTransport.VID_STM32 && port.productId == UsbSerialCatTransport.PID_MCHF_UHSDR ->
+                    BuiltInRigProfiles.MCHF_UHSDR
+                port.vendorId == UsbSerialCatTransport.VID_SILABS && port.productId == UsbSerialCatTransport.PID_CP2105_DUAL ->
+                    BuiltInRigProfiles.ICOM_IC_7100
+                port.vendorId == UsbSerialCatTransport.VID_SILABS && port.productId == UsbSerialCatTransport.PID_CP2102 ->
+                    BuiltInRigProfiles.ICOM_IC_7300
+                current.id == BuiltInRigProfiles.SIMULATOR_VOX.id -> BuiltInRigProfiles.ICOM_IC_7300
+                else -> current
+            }
+        }
+        _selectedRigProfile.value = profile
+        scope.launch {
+            val transport = port.createTransport(usbMgr)
+            val ok = rigController.connect(profile, transport)
+            if (ok) {
+                _activeUsbPortLabel.value = port.displayLabel
+                ftDriver.setSimulatorMode(false)
+            }
+        }
+    }
+
+    fun completeOnboarding(callsign: String, grid: String, simulatorMode: Boolean) {
+        ftDriver.onCommand(ModeCommand.UpdateStation(callsign, grid))
+        ftDriver.setSimulatorMode(simulatorMode)
+        prefs.edit { putBoolean("onboarding_completed", true) }
+        _showOnboarding.value = false
+    }
+
+    fun reopenOnboarding() {
+        _showOnboarding.value = true
+    }
+
+    fun selectBand(band: Band) {
+        val dial = when (ftDriver.modeId) {
+            ModeId.FT4 -> band.ft4DialHz
+            ModeId.FT2 -> band.ft2DialHz
+            ModeId.WSPR -> band.wsprDialHz
+            else -> band.ft8DialHz
+        }
+        scope.launch {
+            rigController.setFrequencyHz(dial)
+            rigController.setModulation(RigModulation.USB_DATA)
+        }
+    }
+
+    fun updateAudioConfig(config: AudioRoutingConfig) {
+        _audioConfig.value = config
+        audioEngine.updateGains(config.rxPreGainDb, config.txGainDb)
+    }
+
+    fun startAudioRx() {
+        audioEngine.startRx(_audioConfig.value)
+    }
+
+    fun runTunePulse1s() {
+        scope.launch {
+            rigController.setPtt(true, overrideTotMs = 2_000L)
+            audioEngine.setTune(true, 1500f)
+            delay(1_000L)
+            audioEngine.setTune(false)
+            audioEngine.stopTx()
+            rigController.setPtt(false)
+        }
+    }
+
+    fun resyncClockNow() {
+        scope.launch { clock.syncSntp() }
+    }
+
+    fun emergencyStopTx(reason: String = "Parada de emergencia") {
+        ftDriver.onCommand(ModeCommand.AbortTxImmediately)
+        audioEngine.setTune(false)
+        audioEngine.stopTx()
+        scope.launch { rigController.abortTxEmergency(reason) }
+    }
+
+    fun undoLastQso() {
+        val q = _lastUndoableQso.value ?: return
+        _lastUndoableQso.value = null
+        scope.launch { logbookRepo.deleteQso(q.uuid) }
+    }
+
+    fun dismissUndoBanner() {
+        _lastUndoableQso.value = null
+    }
+
+    fun exportAdifPreview() {
+        scope.launch {
+            _lastExportedAdifPreview.value = logbookRepo.exportAllToAdif()
+        }
+    }
+
+    private fun startDspAudioLoop() {
+        dspLoopJob?.cancel()
+        dspLoopJob = scope.launch {
+            val rx48k = FloatArray(1920) // 40 ms @ 48 kHz
+            val rx12k = FloatArray(480)  // 40 ms @ 12 kHz
+            val wfBins = FloatArray(waterfallStore.widthBins)
+            var simPhase = 0.0
+
+            while (isActive) {
+                val readCount = if (audioEngine.telemetry.value.rxStreamActive) {
+                    audioEngine.readRxSamples(rx48k, rx48k.size)
+                } else {
+                    0
+                }
+
+                if (readCount > 0) {
+                    val count12k = dspEngine.decimate48kTo12k(rx48k, readCount, rx12k)
+                    if (count12k > 0) {
+                        ftDriver.onRxAudioSamples(rx12k.copyOf(count12k), 12_000, audioEngine.lastRxTimestampNs())
+                        if (dspEngine.computeWaterfallRow(rx12k, count12k, 12_000f, 3_200f, wfBins)) {
+                            waterfallStore.pushRow(wfBins, _themeMode.value)
+                        }
+                    }
+                    audioEngine.pollMetrics()
+                } else if (ftDriver.state.value.simulatorMode) {
+                    // Synthesize smooth simulated 12 kHz noise + 3 realistic FT8 tones for live waterfall
+                    for (i in rx12k.indices) {
+                        val t = simPhase / 12_000.0
+                        val noise = ((Math.random() - 0.5) * 0.08)
+                        val tone1 = 0.16 * sin(2.0 * Math.PI * 920.0 * t)
+                        val tone2 = 0.11 * sin(2.0 * Math.PI * 1680.0 * t)
+                        val tone3 = 0.18 * sin(2.0 * Math.PI * 2050.0 * t)
+                        rx12k[i] = (noise + tone1 + tone2 + tone3).toFloat()
+                        simPhase += 1.0
+                    }
+                    ftDriver.onRxAudioSamples(rx12k, 12_000, System.nanoTime())
+                    if (dspEngine.computeWaterfallRow(rx12k, rx12k.size, 12_000f, 3_200f, wfBins)) {
+                        waterfallStore.pushRow(wfBins, _themeMode.value)
+                    }
+                    delay(40L)
+                } else {
+                    delay(50L)
+                }
+            }
+        }
+    }
+
+    fun release() {
+        dspLoopJob?.cancel()
+        gnssBridge.stop()
+        ftDriver.stop()
+        audioEngine.release()
+        dspEngine.release()
+        scope.launch { rigController.disconnect() }
+    }
+}

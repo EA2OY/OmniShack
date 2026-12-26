@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Silicon Labs CP2102 (Icom IC-7300, Yaesu, Xiegu) -->
+    <usb-device vendor-id="4292" product-id="60000" />
+    <!-- Silicon Labs CP2105 Dual UART (Icom IC-7100, Yaesu FT-710/991A/FTDX10) -->
+    <usb-device vendor-id="4292" product-id="60016" />
+    <!-- STM32 UHSDR / mcHF / Fénix composite device (0x0483:0x5732) -->
+    <usb-device vendor-id="1155" product-id="22322" />
+    <!-- STM32 generic CDC (QMX, (tr)uSDX, Digirig) -->
+    <usb-device vendor-id="1155" product-id="22336" />
+    <!-- FTDI FT232R / FT232H -->
+    <usb-device vendor-id="1027" product-id="24577" />
+    <usb-device vendor-id="1027" product-id="24596" />
+    <!-- WCH CH340 / CH341 -->
+    <usb-device vendor-id="6790" product-id="29987" />
+</resources>

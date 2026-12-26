@@ -19,6 +19,10 @@ Esta investigación cubre **más de 120 aplicaciones, utilidades, protocolos y l
 | [04-portable-pota-sota-propagacion-satelites.md](./04-portable-pota-sota-propagacion-satelites.md) | Apps comunitarias nuevas (2022–2026) de portable, POTA/SOTA/WWFF, propagación, alertas y satélites | **25+ ecosistemas** |
 | [05-cat-audio-hubs-voicekeyer-sincronizacion.md](./05-cat-audio-hubs-voicekeyer-sincronizacion.md) | Control CAT, Hubs USB, Audio Android/Oboe, Voice Keyer (DVK), CW Keyer, sync <50 ms y matriz IC-7300/7100/mcHF | **21 herramientas** |
 | [06-librerias-opensource-gplv3-ndk.md](./06-librerias-opensource-gplv3-ndk.md) | Librerías C/C++/Kotlin open-source reutilizables bajo GPLv3 en Android NDK y datasets offline | **24 librerías/datasets** |
+| [07-ronda2-apps-extras-ota-y-freedata.md](./07-ronda2-apps-extras-ota-y-freedata.md) | Ronda 2: LLOTA, POTA.app, FreeDATA, WWBOTA, NanoVNA y apps comunitarias adicionales | **25+ apps/redes** |
+| [08-concursos-y-diplomas-espana-ea-ure.md](./08-concursos-y-diplomas-espana-ea-ure.md) | Concursos y diplomas de España (URE, DME, DVGE, DCE, DEFE, FEA, FEDI-EA/EURAO) | **20+ programas EA** |
+| [09-ecosistema-qsl-managers-y-generadores.md](./09-ecosistema-qsl-managers-y-generadores.md) | QSL Managers, generadores de tarjetas, etiquetas europeas, bureaux IARU/URE y SWL | **30+ herramientas QSL** |
+| [10-satelites-radioaficionados.md](./10-satelites-radioaficionados.md) | Ecosistema de satélites amateur (LEO FM/Lineal, QO-100, ISS, AMSAT-EA, Hams.at, Doppler CAT, rotores Az/El, AR) | **37 apps/servicios** |
 
 *(Descontando solapamientos entre categorías —como GridTracker2, Wavelog, QLog, Ham2K PoLo, Hamlib o flrig—, el catálogo supera las **115–125 entidades únicas verificadas**).*
 

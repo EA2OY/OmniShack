@@ -44,13 +44,14 @@ No implementaremos 10 modos a medio hacer en paralelo. Cada versión cierra un b
 ### Hito v0.4 — Modos HF Clásicos (Suite estilo DM-780 / fldigi / MMTTY)
 * **`:mode-hf-classic` completo:** Módems C++ `fldigi` (PSK31/63/125, RTTY con osciloscopio XY + REV/UOS + perfiles DSP, CW decoder + keyer CI-V/DTR/WinKeyer/Oboe/USB HID paddle, Olivia, Contestia, MFSK, THOR, DominoEX, MT63, Feld-Hell) + **RSID automático** + Signal Browser multicanal + toque sobre indicativo + macros por perfil.
 
-### Hito v0.5 — Imagen Completa (SSTV + ISS Doppler CAT + HAMDRM)
-* **v0.5a — SSTV Analógica + SGP4/Doppler ISS:** `robot36` RX + `SSTVEncoder2` TX (Robot, Martin, Scottie, **PD120/180 ISS**), detección VIS, corrección táctil de *slant*, cámara→plantilla→TX en 2 toques, memorias SSTV CAT, galería vinculada al log + **módulo SGP4 (`Look4Sat`) con Doppler CAT en vivo** (experiencia redonda en el **IC-7100** V/UHF).
-* **v0.5b — Digital SSTV (HAMDRM):** Recepción/transmisión DRM con barra de bloques y BSR (`QSSTV`/`easypal-next`).
+### Hito v0.5 — Imagen Completa (SSTV + HAMDRM) y Suite Satelital Completa
+* **v0.5a — SSTV Analógica + Núcleo Satelital LEO/ISS:** `robot36` RX + `SSTVEncoder2` TX (Robot, Martin, Scottie, **PD120/180 ISS**), detección VIS, corrección táctil de *slant*, cámara→plantilla→TX en 2 toques, memorias SSTV CAT, galería vinculada al log + **`:feature-satellites` núcleo:** motor SGP4/SDP4 Kotlin (`Look4Sat`), CelesTrak GP JSON (NORAD ≥100.000), SatNOGS DB runtime, AMSAT Status API v1, Radar Polar 2D con `GeomagneticField` y feedback háptico, Doppler CAT Half-Duplex (IC-7100/FT-817/mcHF) + **ISS SSTV PD120 con Doppler CAT automático**, Quick-Log Satélite ADIF (`PROP_MODE=SAT`, `SAT_NAME`, `BAND_RX`, `FREQ_RX`, `VUCC_GRIDS`) y grabador de audio de pase.
+* **v0.5b — Digital SSTV (HAMDRM) + Satélites Avanzados (Hams.at, QO-100, Full-Duplex y Rotores):** Recepción/transmisión DRM con barra de bloques y BSR (`QSSTV`/`easypal-next`) + Doppler Full-Duplex (**IC-9700 `0x25`**, IC-9100, FT-847, **Dual-Rig Hub USB-C**), transpondedores lineales Normal/Invertido + **FT4/FT2 satélite**, perfil completo **QO-100** (offsets LNB/transverter + bandplan NB + alerta LEILA + WebSDR BATC), alertas de rovers **Hams.at** (`NEW VUCC GRID` + publicación), control de rotores Az/El (**`rotctld` 4533 + GS-232A/B + EasyComm II/III + SPID + Flip Mode 180°**), AR Sky View opcional y mapa VUCC/GridMaster.
 
-### Hito v1.0 — Expansión Avanzada (FreeDV RADE, FreeDATA, Packet/Winlink, NanoVNA) y Publicación
+### Hito v1.0 — Expansión Avanzada (FreeDV RADE, FreeDATA, Packet/Winlink, Satélites Digitales/SDR, NanoVNA) y Publicación
 * **`:mode-freedv`:** Voz digital HF Codec 2 + **RADE V1/V2 neuronal** + **`FreeDATA` (GPLv3)** (chat/archivos ARQ libre en HF alternativo a VarAC) + FreeDV Reporter.
-* **`:mode-packet-winlink`:** APRS / AX.25 / FX.25 / IL2P (`direwolf`/`QtSoundModem`), servidor KISS TCP, **Winlink nativo sobre ARDOP (`ardopcf`)** + formularios ICS-213 + **Rattlegram** (`0BSD`, OFDM acústico 1 s).
+* **`:mode-packet-winlink`:** APRS / AX.25 / FX.25 / IL2P (`direwolf`/`QtSoundModem`, incl. **ISS/SONATE-2 APRS y IO-117 GMSK 9k6**), servidor KISS TCP, **Winlink nativo sobre ARDOP (`ardopcf`)** + formularios ICS-213 + **Rattlegram** (`0BSD`, OFDM acústico 1 s).
+* **Satélite Avanzado / SDR:** Integración **TinyGS (LoRa)**, enlace con **SatDump Android (`GPL-3.0`)** para **Meteor-M2-3/M2-4 LRPT** vía SDR USB-OTG y *Beacon Lock* software en QO-100.
 * **Protocolo red Icom (`wfview` GPLv3)** para operar IC-705/IC-9700/IC-7610/RPi+IC-7300 por Wi-Fi sin cables + **Toolkit NanoVNA USB-OTG** (ROE/Smith/TDR).
 * Auditoría final GPLv3 (`THIRD_PARTY_NOTICES.md`), verificación ELF 16 KB, firma reproducible y publicación en GitHub Releases / F-Droid (y opcionalmente Google Play).
 
@@ -70,6 +71,7 @@ Para garantizar calidad de producto real y cero regresiones:
    - **Simulador IC-7300 CI-V (`0x94`):** Verifica eco CI-V, cambio de frecuencia/modo/DATA, S-meter/ALC/SWR, DVK `0x28 0x00`, CW `0x17` y desconexiones simuladas.
    - **Simulador IC-7100 Dual UART (`0x88`):** Verifica selección de Port 0 vs Port 1 y multibanda HF/VHF/UHF.
    - **Simulador mcHF FT-817:** Verifica tramas 5-byte BCD big-endian, pacing/debouncing y PTT `0x08`/`0x88`.
+   - **Simuladores Satélite y Rotores:** Verifica precisión SGP4/SDP4, Doppler Half-Duplex (IC-7100 congelación TX) y Full-Duplex (IC-9700 `0x25`/`0x16 0x5A`), offsets QO-100 y protocolos de rotor (`rotctld` TCP, GS-232A/B, EasyComm II/III, SPID).
    - **Test de TOT Watchdog:** Verifica que PTT se libera automáticamente ante caída de hilo o timeout.
 3. **Tests Unitarios de Logbook, Diplomas y Sincronización:**
    - Round-trip ADIF 3.1.4+ (incluyendo *quirks* de QRZ/LoTW/eQSL y `htmlUnescape()`).

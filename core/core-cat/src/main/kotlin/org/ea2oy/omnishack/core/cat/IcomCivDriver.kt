@@ -1,0 +1,212 @@
+package org.ea2oy.omnishack.core.cat
+
+import org.ea2oy.omnishack.core.model.RigModulation
+import org.ea2oy.omnishack.core.model.RigProfile
+
+/**
+ * Full native Icom CI-V binary driver supporting IC-7300 (0x94), IC-7100 (0x88), IC-705 (0xA4),
+ * Xiegu CI-V rigs, with echo cancellation, BCD little-endian frequency, DATA mode (0x1A 0x06),
+ * S-meter/Power/SWR/ALC meters (0x15), native Voice Keyer (0x28 0x00) and CW text (0x17).
+ */
+class IcomCivDriver(
+    override val profile: RigProfile,
+    private val controllerAddress: Int = 0xE0
+) : RigProtocolDriver {
+
+    private val rigAddr: Int = profile.civAddress and 0xFF
+
+    override fun readFrequencyHz(transport: CatTransport): Long? {
+        val reply = transact(transport, byteArrayOf(0x03)) ?: return null
+        // Payload: [0x03, b0, b1, b2, b3, b4] (5-byte BCD little-endian)
+        if (reply.size < 6 || (reply[0].toInt() and 0xFF) != 0x03) return null
+        return decodeCivBcdFrequency(reply, 1)
+    }
+
+    override fun writeFrequencyHz(transport: CatTransport, freqHz: Long): Boolean {
+        val bcd = encodeCivBcdFrequency(freqHz)
+        val payload = ByteArray(6)
+        payload[0] = 0x05
+        System.arraycopy(bcd, 0, payload, 1, 5)
+        return isAck(transact(transport, payload))
+    }
+
+    override fun readModulation(transport: CatTransport): RigModulation? {
+        val modeReply = transact(transport, byteArrayOf(0x04)) ?: return null
+        if (modeReply.size < 2 || (modeReply[0].toInt() and 0xFF) != 0x04) return null
+        val modeByte = modeReply[1].toInt() and 0xFF
+
+        val dataReply = transact(transport, byteArrayOf(0x1A, 0x06))
+        val isDataOn = dataReply != null &&
+            dataReply.size >= 3 &&
+            (dataReply[0].toInt() and 0xFF) == 0x1A &&
+            (dataReply[1].toInt() and 0xFF) == 0x06 &&
+            (dataReply[2].toInt() and 0xFF) == 0x01
+
+        return when (modeByte) {
+            0x00 -> if (isDataOn) RigModulation.LSB_DATA else RigModulation.LSB
+            0x01 -> if (isDataOn) RigModulation.USB_DATA else RigModulation.USB
+            0x02 -> RigModulation.AM
+            0x03 -> RigModulation.CW
+            0x04 -> RigModulation.RTTY
+            0x05 -> if (isDataOn) RigModulation.FM_DATA else RigModulation.FM
+            0x07 -> RigModulation.CW_R
+            else -> RigModulation.UNKNOWN
+        }
+    }
+
+    override fun writeModulation(transport: CatTransport, modulation: RigModulation): Boolean {
+        val (modeByte, dataOn) = when (modulation) {
+            RigModulation.LSB -> 0x00 to false
+            RigModulation.LSB_DATA -> 0x00 to true
+            RigModulation.USB -> 0x01 to false
+            RigModulation.USB_DATA -> 0x01 to true
+            RigModulation.AM -> 0x02 to false
+            RigModulation.CW -> 0x03 to false
+            RigModulation.RTTY -> 0x04 to false
+            RigModulation.FM -> 0x05 to false
+            RigModulation.FM_DATA -> 0x05 to true
+            RigModulation.CW_R -> 0x07 to false
+            RigModulation.UNKNOWN -> return false
+        }
+        val modeOk = isAck(transact(transport, byteArrayOf(0x06, modeByte.toByte(), 0x01)))
+        if (!modeOk) return false
+        // Set DATA mode explicitly via CI-V 0x1A 0x06 (filter 0x01 when ON, 0x00 when OFF)
+        val dataPayload = if (dataOn) byteArrayOf(0x1A, 0x06, 0x01, 0x01) else byteArrayOf(0x1A, 0x06, 0x00, 0x00)
+        transact(transport, dataPayload)
+        return true
+    }
+
+    override fun setPtt(transport: CatTransport, transmit: Boolean): Boolean {
+        val value: Byte = if (transmit) 0x01 else 0x00
+        return isAck(transact(transport, byteArrayOf(0x1C, 0x00, value)))
+    }
+
+    override fun readMeters(transport: CatTransport): RigMeters? {
+        if (!profile.supportsMeters) return null
+        val s = readMeterSubCmd(transport, 0x02) ?: return null
+        val pwr = readMeterSubCmd(transport, 0x11) ?: 0
+        val swr = readMeterSubCmd(transport, 0x12) ?: 0
+        val alc = readMeterSubCmd(transport, 0x13) ?: 0
+        return RigMeters(sMeterRaw = s, rfPowerRaw = pwr, swrRaw = swr, alcRaw = alc)
+    }
+
+    override fun triggerNativeVoiceMemory(transport: CatTransport, slotIndex1To8: Int): Boolean {
+        if (!profile.supportsNativeDvkCiv || slotIndex1To8 !in 1..8) return false
+        return isAck(transact(transport, byteArrayOf(0x28, 0x00, slotIndex1To8.toByte())))
+    }
+
+    override fun stopNativeVoiceMemory(transport: CatTransport): Boolean {
+        if (!profile.supportsNativeDvkCiv) return false
+        return isAck(transact(transport, byteArrayOf(0x28, 0x00, 0x00)))
+    }
+
+    override fun sendNativeCwText(transport: CatTransport, text: String): Boolean {
+        if (!profile.supportsNativeCwText || text.isBlank()) return false
+        val clean = text.uppercase().take(30).toByteArray(Charsets.US_ASCII)
+        val payload = ByteArray(1 + clean.size)
+        payload[0] = 0x17
+        System.arraycopy(clean, 0, payload, 1, clean.size)
+        return isAck(transact(transport, payload))
+    }
+
+    private fun readMeterSubCmd(transport: CatTransport, subCmd: Int): Int? {
+        val reply = transact(transport, byteArrayOf(0x15, subCmd.toByte())) ?: return null
+        if (reply.size < 4 || (reply[0].toInt() and 0xFF) != 0x15) return null
+        val high = bcdByteToInt(reply[2])
+        val low = bcdByteToInt(reply[3])
+        return (high * 100 + low).coerceIn(0, 255)
+    }
+
+    private fun transact(transport: CatTransport, payload: ByteArray): ByteArray? {
+        val frame = buildCivFrame(rigAddr, controllerAddress, payload)
+        transport.flushInput()
+        transport.write(frame, 250)
+
+        val collected = ArrayList<Byte>(64)
+        val deadline = System.currentTimeMillis() + 350L
+        while (System.currentTimeMillis() < deadline) {
+            val chunk = transport.read(128, 80)
+            if (chunk.isNotEmpty()) {
+                for (b in chunk) collected.add(b)
+                val parsed = extractRigReplyPayload(collected.toByteArray(), rigAddr, controllerAddress)
+                if (parsed != null) return parsed
+            }
+        }
+        return extractRigReplyPayload(collected.toByteArray(), rigAddr, controllerAddress)
+    }
+
+    private fun isAck(reply: ByteArray?): Boolean =
+        reply != null && reply.isNotEmpty() && (reply[0].toInt() and 0xFF) == 0xFB
+
+    companion object {
+        fun buildCivFrame(toAddr: Int, fromAddr: Int, payload: ByteArray): ByteArray {
+            val out = ByteArray(5 + payload.size)
+            out[0] = 0xFE.toByte()
+            out[1] = 0xFE.toByte()
+            out[2] = toAddr.toByte()
+            out[3] = fromAddr.toByte()
+            System.arraycopy(payload, 0, out, 4, payload.size)
+            out[out.lastIndex] = 0xFD.toByte()
+            return out
+        }
+
+        /**
+         * Extracts the first valid reply frame from `rigAddr -> controllerAddr`, automatically skipping
+         * CI-V USB Echo Back frames (`controllerAddr -> rigAddr`).
+         */
+        fun extractRigReplyPayload(raw: ByteArray, rigAddr: Int, controllerAddr: Int): ByteArray? {
+            var i = 0
+            while (i + 4 < raw.size) {
+                if ((raw[i].toInt() and 0xFF) == 0xFE && (raw[i + 1].toInt() and 0xFF) == 0xFE) {
+                    val to = raw[i + 2].toInt() and 0xFF
+                    val from = raw[i + 3].toInt() and 0xFF
+                    var end = i + 4
+                    while (end < raw.size && (raw[end].toInt() and 0xFF) != 0xFD) {
+                        end++
+                    }
+                    if (end < raw.size && (raw[end].toInt() and 0xFF) == 0xFD) {
+                        if (to == controllerAddr && from == rigAddr) {
+                            return raw.copyOfRange(i + 4, end)
+                        }
+                        i = end + 1
+                        continue
+                    }
+                }
+                i++
+            }
+            return null
+        }
+
+        fun encodeCivBcdFrequency(freqHz: Long): ByteArray {
+            val digits = String.format(java.util.Locale.US, "%010d", freqHz.coerceAtLeast(0L))
+            val out = ByteArray(5)
+            // CI-V BCD is little-endian: byte 0 = d9..d8 (10Hz/1Hz), byte 4 = d1..d0 (1GHz/100MHz)
+            for (b in 0 until 5) {
+                val lowChar = digits[9 - b * 2] - '0'
+                val highChar = digits[8 - b * 2] - '0'
+                out[b] = ((highChar shl 4) or lowChar).toByte()
+            }
+            return out
+        }
+
+        fun decodeCivBcdFrequency(buf: ByteArray, offset: Int): Long {
+            var freq = 0L
+            var mult = 1L
+            for (b in 0 until 5) {
+                val byteVal = buf[offset + b].toInt() and 0xFF
+                val low = byteVal and 0x0F
+                val high = (byteVal shr 4) and 0x0F
+                freq += low * mult
+                mult *= 10L
+                freq += high * mult
+                mult *= 10L
+            }
+            return freq
+        }
+
+        private fun bcdByteToInt(b: Byte): Int {
+            val v = b.toInt() and 0xFF
+            return ((v shr 4) and 0x0F) * 10 + (v and 0x0F)
+        }
+    }
+}

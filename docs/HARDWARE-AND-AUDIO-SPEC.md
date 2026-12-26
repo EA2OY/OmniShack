@@ -88,3 +88,19 @@ La app debe operar con total naturalidad en cualquiera de estas **4 configuracio
   4. **Ajuste manual fino:** Botones `±50 ms` / `±100 ms` accesibles en pantalla.
 * **Compensación de latencia de cadena de audio:** Uso de `oboe::AudioStream::getTimestamp(CLOCK_MONOTONIC)` + parámetros `rxDelayMs` y `txLeadMs` por perfil de radio.
 * **Indicador permanente en cabecera:** Badge discreto `[GNSS ±3ms]`, `[NTP ±12ms]`, `[DT-SYNC ±35ms]` o aviso ámbar/rojo si la incertidumbre supera el umbral del modo activo (ej. >50 ms en FT2, >400 ms en FT8).
+
+---
+
+## 5. Control Doppler CAT Satelital, Transverters / LNB y Rotores Az/El
+
+1. **Topologías Doppler CAT soportadas en `:core-cat`:**
+   - **Half-Duplex (IC-7100 prioritario EA2OY, FT-817/818, IC-705, mcHF+transverter):** Split VFO A/B, actualización continua RX en recepción, **congelación estricta de envíos CAT durante TX** (evita clicks/saltos de PLL), pre-posicionamiento TX antes de PTT/al soltar PTT, umbral anti-saturación (**≥500 Hz FM**, **≥20–50 Hz SSB/CW/FT4**) y pacing de 500–1000 ms (respetando 20–40 ms entre tramas).
+   - **Full-Duplex Nativo (IC-9700, IC-9100, FT-847):** En **IC-9700** usar comandos extendidos `0x25` (Main/Sub sin conmutar VFOs, eliminando el *VFO-swap flicker*) y recordar que `0x26` devuelve `FA` (NAK) en Satellite Mode (`0x16 0x5A`), por lo que el modo se fija antes de activar Satellite Mode o gestionando Split/Dual-Watch; soportar audio dual estéreo USB Main/Sub.
+   - **Dual-Rig en Hub USB-C:** Abrir dos sesiones `RigController` independientes (`Rig RX` + `Rig TX`) sobre un Hub USB-C alimentado para full-duplex sin conmutación de VFO.
+   - **Dual-HT (sin CAT):** Tabla visual de 5 memorias (`+10 / +5 / 0 / -5 / -10 kHz`) destacando el canal activo en cada segundo del pase.
+   - **User Tune Tracking:** Si el operador gira la rueda de sintonía física en un transpondedor lineal, el lazo Doppler absorbe el nuevo offset sin devolver el dial atrás.
+2. **Perfiles de Transverter / LNB (`LoOffsetConfig`):** Soporte de `rxLoHz`, `txLoHz` e inversión de mezcla para **QO-100** (LNB 9750 MHz → FI 739 MHz; transverter 144/432 → 2400 MHz) y bandas de microondas, mostrando y registrando en ADIF siempre las frecuencias RF reales (`10489.xxx` / `2400.xxx` MHz).
+3. **Control de Rotores Az/El (`:core-cat` / `:feature-satellites`):**
+   - **Hamlib `rotctld` sobre TCP/Wi-Fi (puerto `4533`):** comandos `p`, `P <az> <el>`, `S`.
+   - **USB-Serie directo (OTG / Hub USB, siempre `DTR=false, RTS=false` al abrir):** **Yaesu GS-232A/B** (`C2`, `Waaa eee`, `S`), **EasyComm II/III** (`AZ... EL...`) y **Alfa SPID ROT2PROG** (13 bytes).
+   - **Protección mecánica:** *Deadband* angular configurable (2°–5°), **Flip Mode 180°** para pases cenitales, límites `minEl`/`maxAz` (360°/450°) y botón **PARK / STOP EMERGENCIA**.
