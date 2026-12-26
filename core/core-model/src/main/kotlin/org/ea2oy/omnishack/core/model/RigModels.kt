@@ -24,6 +24,7 @@ enum class RigProtocolFamily {
     YAESU_ASCII,
     KENWOOD_ASCII,
     JSON_DECLARATIVE,
+    HAMLIB_RIGCTLD,
     NONE_VOX
 }
 
@@ -175,6 +176,19 @@ object BuiltInRigProfiles {
         commandPacingMs = 15L
     )
 
+    val TCP_RIGCTLD = RigProfile(
+        id = "tcp_rigctld",
+        name = "Red Wi-Fi / LAN — Hamlib rigctld (TCP :4532)",
+        manufacturer = "Hamlib",
+        model = "rigctld Network",
+        protocolFamily = RigProtocolFamily.HAMLIB_RIGCTLD,
+        transportType = CatTransportType.TCP_RIGCTLD,
+        baudRate = 0,
+        pttMethod = PttMethod.CAT,
+        supportsMeters = true,
+        commandPacingMs = 0L
+    )
+
     val SIMULATOR_VOX = RigProfile(
         id = "simulator_vox",
         name = "Modo Simulador / Audio sin CAT (Jack / Mic)",
@@ -191,6 +205,7 @@ object BuiltInRigProfiles {
         MCHF_UHSDR,
         YAESU_FT_710,
         KENWOOD_QMX,
+        TCP_RIGCTLD,
         SIMULATOR_VOX
     )
 }

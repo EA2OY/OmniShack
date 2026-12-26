@@ -276,6 +276,7 @@ class RigController(
         RigProtocolFamily.YAESU_FT817_5BYTE -> YaesuFt817Driver(profile)
         RigProtocolFamily.YAESU_ASCII, RigProtocolFamily.KENWOOD_ASCII -> YaesuKenwoodAsciiDriver(profile)
         RigProtocolFamily.JSON_DECLARATIVE -> JsonDeclarativeRigDriver(profile)
+        RigProtocolFamily.HAMLIB_RIGCTLD -> RigctldDriver(profile)
         RigProtocolFamily.NONE_VOX -> YaesuKenwoodAsciiDriver(profile)
     }
 

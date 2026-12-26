@@ -19,6 +19,7 @@ import org.ea2oy.omnishack.core.audio.OmniAudioEngine
 import org.ea2oy.omnishack.core.awards.CtyDatDatabase
 import org.ea2oy.omnishack.core.cat.DiscoveredUsbSerialPort
 import org.ea2oy.omnishack.core.cat.RigController
+import org.ea2oy.omnishack.core.cat.TcpCatTransport
 import org.ea2oy.omnishack.core.cat.UsbSerialCatTransport
 import org.ea2oy.omnishack.core.clock.AndroidGnssClockBridge
 import org.ea2oy.omnishack.core.clock.VirtualPrecisionClock
@@ -38,6 +39,7 @@ import org.ea2oy.omnishack.modes.api.ModeCommand
 import org.ea2oy.omnishack.modes.api.QsoDraftBus
 import org.ea2oy.omnishack.modes.api.QsoDraftEvent
 import org.ea2oy.omnishack.modes.ft.FtModemDriver
+import org.ea2oy.omnishack.modes.ft.WsjtxUdpEmitter
 import org.ea2oy.omnishack.service.RadioForegroundService
 import java.io.File
 import kotlin.math.sin
@@ -97,6 +99,9 @@ class OmniShackController(private val appContext: Context) {
 
     private val _activeUsbPortLabel = MutableStateFlow<String?>(null)
     val activeUsbPortLabel: StateFlow<String?> = _activeUsbPortLabel.asStateFlow()
+
+    private val _wsjtxUdpEnabled = MutableStateFlow(false)
+    val wsjtxUdpEnabled: StateFlow<Boolean> = _wsjtxUdpEnabled.asStateFlow()
 
     private var dspLoopJob: Job? = null
 
@@ -193,6 +198,28 @@ class OmniShackController(private val appContext: Context) {
 
     fun reopenOnboarding() {
         _showOnboarding.value = true
+    }
+
+    fun connectTcpRigctld(host: String, port: Int = 4532) {
+        val cleanHost = host.trim().ifBlank { "127.0.0.1" }
+        _selectedRigProfile.value = BuiltInRigProfiles.TCP_RIGCTLD
+        scope.launch {
+            val transport = TcpCatTransport(cleanHost, port)
+            val ok = rigController.connect(BuiltInRigProfiles.TCP_RIGCTLD, transport)
+            if (ok) {
+                _activeUsbPortLabel.value = "TCP $cleanHost:$port"
+                ftDriver.setSimulatorMode(false)
+            }
+        }
+    }
+
+    fun setWsjtxUdpBroadcast(enabled: Boolean, host: String = "255.255.255.255", port: Int = WsjtxUdpEmitter.DEFAULT_PORT) {
+        _wsjtxUdpEnabled.value = enabled
+        ftDriver.udpEmitter = if (enabled) {
+            WsjtxUdpEmitter(clientId = "OmniShack", targetHost = host.trim().ifBlank { "255.255.255.255" }, targetPort = port)
+        } else {
+            null
+        }
     }
 
     fun selectBand(band: Band) {

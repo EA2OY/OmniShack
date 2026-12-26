@@ -49,7 +49,8 @@ class FtModeRenderer(
     private val onUpdateFilters: ((FtFilterState) -> FtFilterState) -> Unit,
     private val onPickFreeTxSlot: () -> Unit,
     private val onArmWaitAndPounce: (String, Float) -> Unit,
-    private val onSimulateCycleNow: () -> Unit
+    private val onSimulateCycleNow: () -> Unit,
+    private val onTriggerSotamatSpot: () -> Unit = {}
 ) : ModeScreenRenderer<FtModeState> {
 
     override val modeId: ModeId = ModeId.FT8
@@ -94,6 +95,21 @@ class FtModeRenderer(
                     selected = state.activeMode == ModeId.FT4,
                     onClick = { onSwitchSubMode(ModeId.FT4) },
                     label = { Text("FT4 7.5s", fontSize = 11.sp) }
+                )
+                FilterChip(
+                    selected = state.activeMode == ModeId.FT2,
+                    onClick = { onSwitchSubMode(ModeId.FT2) },
+                    label = { Text("FT2 3.8s", fontSize = 11.sp) }
+                )
+                FilterChip(
+                    selected = state.activeMode == ModeId.WSPR,
+                    onClick = { onSwitchSubMode(ModeId.WSPR) },
+                    label = { Text("WSPR", fontSize = 11.sp) }
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = onTriggerSotamatSpot,
+                    label = { Text("SOTAmat", fontSize = 11.sp) }
                 )
                 FilterChip(
                     selected = state.filters.cqOnly,

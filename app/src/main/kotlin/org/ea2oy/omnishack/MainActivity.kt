@@ -263,7 +263,8 @@ private fun OmniShackRootScreen(
             onUpdateFilters = { controller.ftDriver.updateFilters(it) },
             onPickFreeTxSlot = { controller.ftDriver.pickFreeTxFrequency() },
             onArmWaitAndPounce = { call, hz -> controller.ftDriver.armWaitAndPounce(call, hz) },
-            onSimulateCycleNow = { controller.ftDriver.injectSimulatedCycle() }
+            onSimulateCycleNow = { controller.ftDriver.injectSimulatedCycle() },
+            onTriggerSotamatSpot = { controller.ftDriver.queueSotamatOffGridSpot(1) }
         )
     }
 
@@ -483,10 +484,14 @@ private fun RadioAudioSettingsScreen(
     val outputDevices by controller.audioEngine.outputDevices.collectAsState()
     val usbPorts by controller.usbPorts.collectAsState()
     val activeUsbLabel by controller.activeUsbPortLabel.collectAsState()
+    val wsjtxUdpEnabled by controller.wsjtxUdpEnabled.collectAsState()
     val ftState by controller.ftDriver.state.collectAsState()
 
     var callInput by remember(ftState.myCallsign) { mutableStateOf(ftState.myCallsign) }
     var gridInput by remember(ftState.myGrid) { mutableStateOf(ftState.myGrid) }
+    var rigctldHost by remember { mutableStateOf("192.168.1.100") }
+    var rigctldPort by remember { mutableStateOf("4532") }
+    var udpHost by remember { mutableStateOf("255.255.255.255") }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(12.dp),
@@ -597,6 +602,53 @@ private fun RadioAudioSettingsScreen(
                         }
                     }
                 }
+            }
+        }
+
+        item {
+            Text("CAT Inalámbrico (Hamlib rigctld TCP) y WSJT-X UDP 2237", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = rigctldHost,
+                    onValueChange = { rigctldHost = it },
+                    label = { Text("IP rigctld") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1.4f)
+                )
+                OutlinedTextField(
+                    value = rigctldPort,
+                    onValueChange = { rigctldPort = it.filter(Char::isDigit) },
+                    label = { Text("Puerto") },
+                    singleLine = true,
+                    modifier = Modifier.weight(0.7f)
+                )
+            }
+            OutlinedButton(
+                onClick = { controller.connectTcpRigctld(rigctldHost, rigctldPort.toIntOrNull() ?: 4532) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Conectar a rigctld por Wi-Fi/LAN")
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = udpHost,
+                    onValueChange = {
+                        udpHost = it
+                        if (wsjtxUdpEnabled) controller.setWsjtxUdpBroadcast(true, it)
+                    },
+                    label = { Text("Destino UDP 2237 (GridTracker/Log4OM)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = wsjtxUdpEnabled,
+                    onClick = { controller.setWsjtxUdpBroadcast(!wsjtxUdpEnabled, udpHost) },
+                    label = { Text(if (wsjtxUdpEnabled) "UDP ON" else "UDP OFF", fontSize = 11.sp) }
+                )
             }
         }
 

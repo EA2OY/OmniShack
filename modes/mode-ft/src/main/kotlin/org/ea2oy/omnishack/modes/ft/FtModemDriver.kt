@@ -54,7 +54,11 @@ class FtModemDriver(
     override val recommendedRigMode: RigModulation = RigModulation.USB_DATA
 
     private val sequencer = FtAutoSequencer()
+    private val ft2Scheduler = Ft2HardDeadlineScheduler()
+    private val wsprHopper = WsprBandHopper()
     private val nativeBridge by lazy { NativeFtModemBridge() }
+    @Volatile
+    var udpEmitter: WsjtxUdpEmitter? = null
 
     private val _state = MutableStateFlow(FtModeState())
     override val state: StateFlow<FtModeState> = _state.asStateFlow()
@@ -81,13 +85,28 @@ class FtModemDriver(
     }
 
     fun setActiveSubMode(mode: ModeId) {
-        if (mode != ModeId.FT8 && mode != ModeId.FT4) return
+        if (mode != ModeId.FT8 && mode != ModeId.FT4 && mode != ModeId.FT2 && mode != ModeId.WSPR) return
         val bw = mode.nominalBandwidthHz.toFloat()
         _state.update { it.copy(activeMode = mode) }
         _markers.value = buildMarkers(_state.value.rxFreqHz, _state.value.txFreqHz, bw)
-        rxSlotBuffer = FloatArray(if (mode == ModeId.FT4) 12_000 * 8 else 12_000 * 15)
+        rxSlotBuffer = FloatArray(
+            when (mode) {
+                ModeId.FT2 -> 12_000 * 4
+                ModeId.FT4 -> 12_000 * 8
+                ModeId.WSPR -> 12_000 * 120
+                else -> 12_000 * 15
+            }
+        )
         rxWritePos = 0
     }
+
+    fun queueSotamatOffGridSpot(slot1To99: Int = 1) {
+        val frame = SotamatFrameEncoder.buildCompactCommandFrame(_state.value.myCallsign, SotamatFrameEncoder.OffGridAction.SELF_SPOT, slot1To99)
+        onCommand(ModeCommand.SendFreeText(frame))
+    }
+
+    fun getFt2Scheduler(): Ft2HardDeadlineScheduler = ft2Scheduler
+    fun getWsprHopper(): WsprBandHopper = wsprHopper
 
     fun setSimulatorMode(enabled: Boolean) {
         _state.update { it.copy(simulatorMode = enabled) }
@@ -156,8 +175,13 @@ class FtModemDriver(
     fun prepareTxWaveformForCurrentMessage(): FloatArray? {
         val cur = _state.value
         if (!cur.txEnabled || cur.pendingTxMessage.isBlank()) return null
-        val isFt4 = cur.activeMode == ModeId.FT4
-        val wave = nativeBridge.nativeEncodeMessage(cur.pendingTxMessage, isFt4, cur.txFreqHz, 12_000)
+        val wave = if (cur.activeMode == ModeId.WSPR) {
+            val symbols = WsprCodec.encodeSymbols(WsprMessage(cur.myCallsign, cur.myGrid.take(4), 30))
+            WsprCodec.synthesizePcm12k(symbols, cur.txFreqHz)
+        } else {
+            val isFt4 = cur.activeMode == ModeId.FT4 || cur.activeMode == ModeId.FT2
+            nativeBridge.nativeEncodeMessage(cur.pendingTxMessage, isFt4, cur.txFreqHz, 12_000)
+        }
         txWaveBuffer = wave
         txReadPos = 0
         if (wave != null) {
@@ -312,6 +336,30 @@ class FtModemDriver(
             directedToMe = mergedDirected
         )
         refreshMarkers()
+        val emitter = udpEmitter
+        if (emitter != null) {
+            val modeSym = when (cur.activeMode) {
+                ModeId.FT4 -> "+"
+                ModeId.FT2 -> "*"
+                else -> "~"
+            }
+            val msOfDay = (utcMillis % 86_400_000L).toInt()
+            batch.forEach { m ->
+                emitter.sendPacket(
+                    emitter.buildDecodePacket(
+                        msSinceMidnightUtc = msOfDay,
+                        snrDb = m.snrDb,
+                        deltaTimeSec = m.dtSec.toDouble(),
+                        deltaFreqHz = m.audioFreqHz.toInt(),
+                        modeSymbol = modeSym,
+                        message = m.rawText
+                    )
+                )
+            }
+            seq.committedQso?.let { q ->
+                emitter.sendPacket(emitter.buildQsoLoggedSummaryPacket(q))
+            }
+        }
         seq.committedQso?.let { qsoDraftBus.emit(QsoDraftEvent.AutoCommitQso(it)) }
     }
 
