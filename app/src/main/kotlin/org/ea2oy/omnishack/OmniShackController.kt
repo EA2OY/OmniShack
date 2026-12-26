@@ -24,6 +24,9 @@ import org.ea2oy.omnishack.core.cat.UsbSerialCatTransport
 import org.ea2oy.omnishack.core.clock.AndroidGnssClockBridge
 import org.ea2oy.omnishack.core.clock.VirtualPrecisionClock
 import org.ea2oy.omnishack.core.dsp.OmniDspEngine
+import org.ea2oy.omnishack.core.logbook.CabrilloHeader
+import org.ea2oy.omnishack.core.logbook.FastQsoLineParser
+import org.ea2oy.omnishack.core.logbook.LogExporters
 import org.ea2oy.omnishack.core.logbook.LogbookRepository
 import org.ea2oy.omnishack.core.model.AudioRoutingConfig
 import org.ea2oy.omnishack.core.model.Band
@@ -40,6 +43,10 @@ import org.ea2oy.omnishack.modes.api.QsoDraftBus
 import org.ea2oy.omnishack.modes.api.QsoDraftEvent
 import org.ea2oy.omnishack.modes.ft.FtModemDriver
 import org.ea2oy.omnishack.modes.ft.WsjtxUdpEmitter
+import org.ea2oy.omnishack.modes.voicekeyer.DvkAudioPlaybackSink
+import org.ea2oy.omnishack.modes.voicekeyer.DvkBank
+import org.ea2oy.omnishack.modes.voicekeyer.VoiceKeyerAudioProcessor
+import org.ea2oy.omnishack.modes.voicekeyer.VoiceKeyerController
 import org.ea2oy.omnishack.service.RadioForegroundService
 import java.io.File
 import kotlin.math.sin
@@ -69,6 +76,28 @@ class OmniShackController(private val appContext: Context) {
         ctyDb = ctyDb,
         dialFreqProvider = { rigController.telemetry.value.frequencyHz }
     )
+
+    val voiceKeyer = VoiceKeyerController(
+        scope = scope,
+        rigController = rigController,
+        clipsDir = File(appContext.filesDir, "dvk_clips"),
+        audioPlaybackSink = DvkAudioPlaybackSink { samples, isCancelled ->
+            audioEngine.startTx(_audioConfig.value)
+            val chunk = 1920
+            var pos = 0
+            while (pos < samples.size && !isCancelled()) {
+                val end = minOf(pos + chunk, samples.size)
+                audioEngine.writeTxSamples(samples.copyOfRange(pos, end), end - pos)
+                pos = end
+                delay(35L)
+            }
+            audioEngine.stopTx()
+        },
+        supportsCivNativeProvider = { _selectedRigProfile.value.supportsNativeDvkCiv }
+    )
+
+    private val _stackedCallsigns = MutableStateFlow<List<String>>(emptyList())
+    val stackedCallsigns: StateFlow<List<String>> = _stackedCallsigns.asStateFlow()
 
     private val _themeMode = MutableStateFlow(OmniThemeMode.ICOM_CONSOLE)
     val themeMode: StateFlow<OmniThemeMode> = _themeMode.asStateFlow()
@@ -261,9 +290,64 @@ class OmniShackController(private val appContext: Context) {
 
     fun emergencyStopTx(reason: String = "Parada de emergencia") {
         ftDriver.onCommand(ModeCommand.AbortTxImmediately)
+        voiceKeyer.abortImmediately(reason)
         audioEngine.setTune(false)
         audioEngine.stopTx()
         scope.launch { rigController.abortTxEmergency(reason) }
+    }
+
+    fun synthesizeDemoDvkClip(slot1To8: Int) {
+        val fs = VoiceKeyerAudioProcessor.SAMPLE_RATE_HZ
+        val len = fs // 1 second test speech-band modulated clip
+        val buf = FloatArray(len) { i ->
+            val env = sin(Math.PI * i / len)
+            (0.45 * env * (sin(2.0 * Math.PI * 820.0 * i / fs) + 0.5 * sin(2.0 * Math.PI * 1450.0 * i / fs))).toFloat()
+        }
+        voiceKeyer.saveProcessedRecording(voiceKeyer.state.value.activeBank, slot1To8, buf)
+    }
+
+    /**
+     * WinURECon / FLE single-line fast QSO entry with Callsign Stacking.
+     * Returns next stacked callsign (if any) to prefill the entry box immediately.
+     */
+    fun logFastQsoLine(rawLine: String, mode: String = "SSB"): String {
+        val parsed = FastQsoLineParser.parseLine(rawLine, defaultMode = mode) ?: return ""
+        val rig = rigController.telemetry.value
+        val ft = ftDriver.state.value
+        val band = rig.currentBand?.label ?: "20m"
+        val qso = FastQsoLineParser.buildQsoRecord(
+            parsed = parsed,
+            myCallsign = ft.myCallsign,
+            myGrid = ft.myGrid,
+            freqHz = rig.frequencyHz,
+            band = band,
+            mode = mode,
+            utcMillis = clock.currentUtcMillis()
+        )
+        scope.launch {
+            logbookRepo.saveQso(qso)
+            _lastUndoableQso.value = qso
+            logbookRepo.writeRotativeAdifBackup()
+        }
+        val combinedStack = parsed.stackedCallsigns + _stackedCallsigns.value
+        val nextCall = combinedStack.firstOrNull().orEmpty()
+        _stackedCallsigns.value = combinedStack.drop(1)
+        return nextCall
+    }
+
+    fun exportLogFormatPreview(format: String) {
+        scope.launch {
+            val all = logbookRepo.getAllQsosSnapshot()
+            val ft = ftDriver.state.value
+            _lastExportedAdifPreview.value = when (format) {
+                "CABRILLO" -> LogExporters.exportCabrillo3(CabrilloHeader("EA-KING-SSB", ft.myCallsign, gridLocator = ft.myGrid), all)
+                "EDI" -> LogExporters.exportEdiReg1TestPerBand("URE V-UHF", ft.myCallsign, ft.myGrid.padEnd(6, 'A'), all).values.firstOrNull() ?: "(Sin QSOs)"
+                "SOTA" -> LogExporters.exportSotaCsvV2(ft.myCallsign, "EA2/BI-001", all)
+                "QDURE" -> LogExporters.exportQdureSummary(ft.myCallsign, all)
+                "KML" -> LogExporters.exportKmlMap("OmniShack Log", ft.myGrid, all)
+                else -> logbookRepo.exportAllToAdif()
+            }
+        }
     }
 
     fun undoLastQso() {

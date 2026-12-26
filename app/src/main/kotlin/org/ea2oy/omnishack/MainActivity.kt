@@ -79,6 +79,7 @@ import org.ea2oy.omnishack.features.help.OnboardingDoor
 import org.ea2oy.omnishack.features.help.OnboardingWizardScreen
 import org.ea2oy.omnishack.modes.api.ModeCommand
 import org.ea2oy.omnishack.modes.ft.FtModeRenderer
+import org.ea2oy.omnishack.modes.voicekeyer.VoiceKeyerScreen
 import org.ea2oy.omnishack.service.RadioForegroundService
 
 class MainActivity : ComponentActivity() {
@@ -247,12 +248,14 @@ private fun OmniShackRootScreen(
     onConnectUsbPort: (DiscoveredUsbSerialPort) -> Unit
 ) {
     var activeNavTab by remember { mutableIntStateOf(0) } // 0=Operar, 1=Logbook, 2=Radio/Audio, 3=Ayuda/Doctor
+    var activeOperateSubTab by remember { mutableIntStateOf(0) } // 0=FT8/FT4/FT2/WSPR, 1=Voice Keyer DVK
     val snackbarHostState = remember { SnackbarHostState() }
 
     val clockStatus by controller.clock.status.collectAsState()
     val audioTelemetry by controller.audioEngine.telemetry.collectAsState()
     val rigTelemetry by controller.rigController.telemetry.collectAsState()
     val ftState by controller.ftDriver.state.collectAsState()
+    val dvkState by controller.voiceKeyer.state.collectAsState()
     val wfMarkers by controller.ftDriver.waterfallMarkers.collectAsState()
     val pocketLocked by controller.pocketLockEnabled.collectAsState()
     val undoableQso by controller.lastUndoableQso.collectAsState()
@@ -336,7 +339,7 @@ private fun OmniShackRootScreen(
             ) {
                 when (activeNavTab) {
                     0 -> {
-                        // Band quick selector + Waterfall + Active Mode (FT8/FT4)
+                        // Mode switcher (FT Suite vs Voice Keyer DVK) + Band quick selector
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -344,6 +347,16 @@ private fun OmniShackRootScreen(
                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            FilterChip(
+                                selected = activeOperateSubTab == 0,
+                                onClick = { activeOperateSubTab = 0 },
+                                label = { Text("FT8/FT4/FT2/WSPR", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            )
+                            FilterChip(
+                                selected = activeOperateSubTab == 1,
+                                onClick = { activeOperateSubTab = 1 },
+                                label = { Text("Voice Keyer DVK", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            )
                             listOf(Band.B80M, Band.B40M, Band.B30M, Band.B20M, Band.B17M, Band.B15M, Band.B10M, Band.B6M, Band.B2M)
                                 .forEach { band ->
                                     val selected = rigTelemetry.currentBand == band
@@ -360,20 +373,40 @@ private fun OmniShackRootScreen(
                             )
                         }
 
-                        OmniWaterfallView(
-                            store = controller.waterfallStore,
-                            markers = wfMarkers,
-                            height = if (widthSizeClass == WindowWidthSizeClass.Expanded) 150.dp else 118.dp,
-                            onTapFreq = { hz -> ftRenderer.onWaterfallTap(hz, false, controller.ftDriver::onCommand) },
-                            onLongPressFreq = { hz -> ftRenderer.onWaterfallTap(hz, true, controller.ftDriver::onCommand) }
-                        )
+                        if (activeOperateSubTab == 1) {
+                            VoiceKeyerScreen(
+                                state = dvkState,
+                                widthSizeClass = widthSizeClass,
+                                onSelectBank = { controller.voiceKeyer.selectBank(it) },
+                                onSelectBackend = { controller.voiceKeyer.setBackendMode(it) },
+                                onTriggerSlot = { controller.voiceKeyer.triggerSlot(it) },
+                                onToggleAutoCq = { en, sec -> controller.voiceKeyer.setAutoCq(en, sec) },
+                                onToggleBandpass = {
+                                    controller.voiceKeyer.updateDspOptions { it.copy(bandpass300To2700Hz = !it.bandpass300To2700Hz) }
+                                },
+                                onToggleAutoTrim = {
+                                    controller.voiceKeyer.updateDspOptions { it.copy(autoTrimSilence = !it.autoTrimSilence) }
+                                },
+                                onQuickSynthesizeDemoClip = { slot -> controller.synthesizeDemoDvkClip(slot) },
+                                onAbort = { controller.voiceKeyer.abortImmediately() },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            OmniWaterfallView(
+                                store = controller.waterfallStore,
+                                markers = wfMarkers,
+                                height = if (widthSizeClass == WindowWidthSizeClass.Expanded) 150.dp else 118.dp,
+                                onTapFreq = { hz -> ftRenderer.onWaterfallTap(hz, false, controller.ftDriver::onCommand) },
+                                onLongPressFreq = { hz -> ftRenderer.onWaterfallTap(hz, true, controller.ftDriver::onCommand) }
+                            )
 
-                        ftRenderer.Content(
-                            state = ftState,
-                            widthSizeClass = widthSizeClass,
-                            onCommand = controller.ftDriver::onCommand,
-                            modifier = Modifier.weight(1f)
-                        )
+                            ftRenderer.Content(
+                                state = ftState,
+                                widthSizeClass = widthSizeClass,
+                                onCommand = controller.ftDriver::onCommand,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
 
                     1 -> LogbookTabScreen(controller = controller)
@@ -425,16 +458,48 @@ private fun OmniShackRootScreen(
 private fun LogbookTabScreen(controller: OmniShackController) {
     val qsos by controller.logbookRepo.observeRecentQsos().collectAsState(initial = emptyList())
     val adifPreview by controller.lastExportedAdifPreview.collectAsState()
+    val stacked by controller.stackedCallsigns.collectAsState()
+    var fastLine by remember { mutableStateOf("") }
+    var fastMode by remember { mutableStateOf("SSB") }
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Libro de Guardia (${qsos.size} QSOs · SQLite WAL)", fontWeight = FontWeight.Bold)
-            Button(onClick = { controller.exportAdifPreview() }) {
-                Text("Exportar ADIF", fontSize = 12.sp)
+        Text("Entrada Rápida WinURECon / FLE (con Callsign Stacking)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = fastLine,
+                onValueChange = {
+                    fastLine = it.uppercase()
+                    // Auto-abort DVK when operator starts typing a callsign (HARDWARE-AND-AUDIO-SPEC §3)
+                    if (it.length == 1 && controller.voiceKeyer.state.value.playingSlotIndex != null) {
+                        controller.voiceKeyer.abortImmediately("Aborto DVK al escribir indicativo")
+                    }
+                },
+                label = { Text("ej: EA2OY 59 48020 · F5ABC, G4QRS 59 JN18 ES-0123", fontSize = 11.sp) },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            Button(onClick = {
+                val next = controller.logFastQsoLine(fastLine, fastMode)
+                fastLine = next
+            }) {
+                Text("LOG", fontWeight = FontWeight.Bold)
+            }
+        }
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("SSB", "CW", "FM", "FT8", "RTTY").forEach { m ->
+                FilterChip(selected = fastMode == m, onClick = { fastMode = m }, label = { Text(m, fontSize = 10.sp) })
+            }
+            if (stacked.isNotEmpty()) {
+                Text("En cola: ${stacked.joinToString()}", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+
+        Text("Libro de Guardia (${qsos.size} QSOs · SQLite WAL)", fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("ADIF", "CABRILLO", "EDI", "SOTA", "QDURE", "KML").forEach { fmt ->
+                OutlinedButton(onClick = { controller.exportLogFormatPreview(fmt) }) {
+                    Text(fmt, fontSize = 11.sp)
+                }
             }
         }
 

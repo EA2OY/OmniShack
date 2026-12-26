@@ -66,6 +66,7 @@ dependencies {
     implementation(project(":core:core-ui"))
     implementation(project(":modes:mode-api"))
     implementation(project(":modes:mode-ft"))
+    implementation(project(":modes:mode-voicekeyer"))
     implementation(project(":features:feature-help-offline"))
 
     implementation(libs.androidx.core.ktx)

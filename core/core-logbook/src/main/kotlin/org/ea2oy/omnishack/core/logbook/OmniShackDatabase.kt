@@ -123,6 +123,8 @@ class LogbookRepository(
     suspend fun saveStationProfile(profile: StationProfile): Long =
         dao.upsertStationProfile(profile.toEntity())
 
+    suspend fun getAllQsosSnapshot(): List<QsoRecord> = dao.getAllQsos().map { it.toDomain() }
+
     suspend fun exportAllToAdif(): String = AdifCodec.exportAdif(dao.getAllQsos().map { it.toDomain() })
 
     suspend fun importAdif(rawAdif: String): Int {
