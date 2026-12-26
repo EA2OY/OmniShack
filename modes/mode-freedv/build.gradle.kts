@@ -8,14 +8,31 @@ plugins {
 android {
     namespace = "org.ea2oy.omnishack.modes.freedv"
     compileSdk = 35
+    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         minSdk = 26
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        externalNativeBuild {
+            cmake {
+                cppFlags += listOf("-std=c++20", "-O3", "-fvisibility=hidden")
+                arguments += listOf("-DANDROID_STL=c++_shared")
+            }
+        }
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     buildFeatures {
         compose = true
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
     }
 
     compileOptions {
@@ -29,6 +46,8 @@ android {
 
 dependencies {
     api(project(":core:core-model"))
+    api(project(":core:core-cat"))
+    api(project(":core:core-ui"))
     api(project(":modes:mode-api"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)

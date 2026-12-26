@@ -314,6 +314,9 @@ class MainActivity : ComponentActivity() {
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.ACCESS_FINE_LOCATION
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            needed.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             needed.add(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -1093,6 +1096,7 @@ private fun RadioAudioSettingsScreen(
     val inputDevices by controller.audioEngine.inputDevices.collectAsState()
     val outputDevices by controller.audioEngine.outputDevices.collectAsState()
     val usbPorts by controller.usbPorts.collectAsState()
+    val pairedBtDevices by controller.pairedBtDevices.collectAsState()
     val activeUsbLabel by controller.activeUsbPortLabel.collectAsState()
     val wsjtxUdpEnabled by controller.wsjtxUdpEnabled.collectAsState()
     val ftState by controller.ftDriver.state.collectAsState()
@@ -1222,6 +1226,38 @@ private fun RadioAudioSettingsScreen(
                                     )
                                 }
                                 Text(if (isActive) "ACTIVO" else "Conectar", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Bluetooth Classic SPP CAT (IC-705 / Dongles BT)", fontWeight = FontWeight.Bold)
+                OutlinedButton(onClick = { controller.refreshPairedBluetoothDevices() }) { Text("Buscar BT", fontSize = 11.sp) }
+            }
+            if (pairedBtDevices.isEmpty()) {
+                Text("Pulsa 'Buscar BT' para listar emisoras o interfaces CAT emparejadas (IC-705, HC-05, ESP32).", fontSize = 11.sp)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    pairedBtDevices.forEach { dev ->
+                        val btName = runCatching { dev.name }.getOrNull() ?: dev.address
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = radioColors.surfacePanel),
+                            modifier = Modifier.fillMaxWidth().clickable { controller.connectBluetoothSppCat(dev) }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(btName, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                    Text("${dev.address} · RFCOMM SPP CAT", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("Conectar BT", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = radioColors.vfoAccentCyan)
                             }
                         }
                     }

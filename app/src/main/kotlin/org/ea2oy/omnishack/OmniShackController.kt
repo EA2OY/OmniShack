@@ -1,5 +1,8 @@
 package org.ea2oy.omnishack
 
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.hardware.usb.UsbManager
 import android.os.PowerManager
@@ -17,6 +20,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.ea2oy.omnishack.core.audio.OmniAudioEngine
 import org.ea2oy.omnishack.core.awards.CtyDatDatabase
+import org.ea2oy.omnishack.core.cat.BluetoothSppCatTransport
 import org.ea2oy.omnishack.core.cat.DiscoveredUsbSerialPort
 import org.ea2oy.omnishack.core.cat.RigController
 import org.ea2oy.omnishack.core.cat.TcpCatTransport
@@ -156,6 +160,9 @@ class OmniShackController(private val appContext: Context) {
     private val _usbPorts = MutableStateFlow<List<DiscoveredUsbSerialPort>>(emptyList())
     val usbPorts: StateFlow<List<DiscoveredUsbSerialPort>> = _usbPorts.asStateFlow()
 
+    private val _pairedBtDevices = MutableStateFlow<List<BluetoothDevice>>(emptyList())
+    val pairedBtDevices: StateFlow<List<BluetoothDevice>> = _pairedBtDevices.asStateFlow()
+
     private val _lastUndoableQso = MutableStateFlow<QsoRecord?>(null)
     val lastUndoableQso: StateFlow<QsoRecord?> = _lastUndoableQso.asStateFlow()
 
@@ -221,6 +228,29 @@ class OmniShackController(private val appContext: Context) {
     fun refreshUsbPorts() {
         val usbMgr = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
         _usbPorts.value = runCatching { UsbSerialCatTransport.discoverAllPorts(usbMgr) }.getOrDefault(emptyList())
+    }
+
+    @SuppressLint("MissingPermission")
+    fun refreshPairedBluetoothDevices() {
+        val btMgr = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return
+        _pairedBtDevices.value = BluetoothSppCatTransport.listPairedDevices(btMgr.adapter)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun connectBluetoothSppCat(device: BluetoothDevice) {
+        val profile = _selectedRigProfile.value.let { current ->
+            if (current.id == BuiltInRigProfiles.SIMULATOR_VOX.id) BuiltInRigProfiles.ICOM_IC_7300 else current
+        }
+        _selectedRigProfile.value = profile
+        scope.launch(Dispatchers.IO) {
+            val transport = BluetoothSppCatTransport(device)
+            val ok = rigController.connect(profile, transport)
+            if (ok) {
+                val label = runCatching { device.name }.getOrNull() ?: device.address
+                _activeUsbPortLabel.value = "BT SPP $label"
+                ftDriver.setSimulatorMode(false)
+            }
+        }
     }
 
     fun selectRigProfile(profile: RigProfile) {
